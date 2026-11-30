@@ -110,6 +110,13 @@ caffeinate -ims tests/load/mixed.sh 5m
 En la hora mixta, las ventas por API posteriores a la importación se rechazan con
 `INSUFFICIENT_PAYMENT`: la tienda simulada paga con el precio anterior. Es lo esperado.
 
+Desde S9.4 cada usuario tiene a lo sumo 10 sesiones por empresa (`AUTH_MAX_SESSIONS_PER_USER`) y los
+escenarios vuelven a iniciar sesión por cada usuario virtual a los 10 minutos: en una corrida más larga,
+con más de 10 usuarios virtuales por cajero, las sesiones nuevas cierran las que otros todavía usan
+(`SESSION_ENDED`). Para esas corridas, agrega `AUTH_MAX_SESSIONS_PER_USER: 1000` al `core-api` del
+override de carga. Para comparar con y sin la validación de las sesiones, el override de esa copia
+puede llevar `AUTH_SESSION_CHECK_ENABLED: ${LOAD_SESSION_CHECK:-true}` (CARGA.md §13).
+
 La facturación acumula cola por encima de unas 110 ventas por minuto y no estorba para medir el POS.
 Su ritmo se mide contando las facturas autorizadas por minuto mientras la cola se vacía. Para ver las
 alertas contra SigNoz, antes de levantarlo apunta el canal de Telegram a un bot inválido (o quita sus
