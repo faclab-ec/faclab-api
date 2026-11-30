@@ -491,7 +491,8 @@ def test_scopes_tokens_and_the_switch(client, admin_api, admin, monkeypatch):
 
     assert _error(no_scope, 403)["code"] == "INSUFFICIENT_SCOPE"
     assert _error(users_token, 403)["code"] == "PERMISSION_DENIED"
-    assert anonymous.status_code == 403
+    # 401 (S9.4); the public catalog names it INVALID_TOKEN
+    assert _error(anonymous, 401)["code"] == "INVALID_TOKEN"
     assert unknown_route.json()["errors"][0]["code"] == "NOT_FOUND"
     monkeypatch.setattr(config, "PUBLIC_API_ENABLED", False)
     disabled = client.get(f"{V1}/products", headers=reader)

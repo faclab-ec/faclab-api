@@ -21,7 +21,7 @@ cualquier otro caso responde el código genérico de su estado.
 | 400 | `EMISSION_POINT_OUTSIDE_BRANCH`, `LOCATION_OUTSIDE_BRANCH` | El punto de emisión o la ubicación son de otra sucursal |
 | 400 | `INVOICE_IN_PROGRESS`, `CREDIT_NOTE_REQUIRED`, `INVALID_SALE_STATUS` | La venta no se puede anular en su estado |
 | 400 | `CONSTRUCTION_MATERIAL_TAX_MISMATCH` | Un material de construcción debe llevar IVA 5 % |
-| 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED` | Token inválido, revocado o vencido: pide otro |
+| 401 | `INVALID_TOKEN`, `TOKEN_EXPIRED` | Sin token, o un token inválido, revocado o vencido: pide otro |
 | 403 | `INSUFFICIENT_SCOPE` | Al cliente le falta el scope de la ruta |
 | 403 | `PERMISSION_DENIED` | No es un token de integración, o la venta es de otro cliente |
 | 403 | `BRANCH_ACCESS_DENIED` | El cliente no opera en esa sucursal |

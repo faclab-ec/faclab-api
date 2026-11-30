@@ -176,6 +176,26 @@ class BaseConfig:
     JWT_SELECTION_TTL_SECONDS = env.int("JWT_SELECTION_TTL_SECONDS", 300)
     # Revoked or expired sessions are deleted after this many days
     AUTH_SESSION_RETENTION_DAYS = env.int("AUTH_SESSION_RETENTION_DAYS", 30)
+    # A session lives at most this long from its login, however often it is
+    # refreshed (S9.4, ASVS 7.3.2): a working day; JWT_REFRESH_TTL_SECONDS is
+    # its inactivity limit within it
+    AUTH_SESSION_MAX_AGE_SECONDS = env.int(
+        "AUTH_SESSION_MAX_AGE_SECONDS", 43200, validate=lambda value: value > 0
+    )
+    # Active sessions of a user in a tenant; opening one more closes the oldest
+    AUTH_MAX_SESSIONS_PER_USER = env.int(
+        "AUTH_MAX_SESSIONS_PER_USER", 10, validate=lambda value: value > 0
+    )
+    # Every access token of a user is checked against its session (`sid`), so
+    # a logout, a removal or a change of role, branches or password stops it
+    # within AUTH_SESSION_STATUS_CACHE_SECONDS instead of when it expires.
+    # false skips the check (rollback switch)
+    AUTH_SESSION_CHECK_ENABLED = env.bool("AUTH_SESSION_CHECK_ENABLED", True)
+    AUTH_SESSION_STATUS_CACHE_SECONDS = env.int(
+        "AUTH_SESSION_STATUS_CACHE_SECONDS",
+        5,
+        validate=lambda value: 0 <= value <= 60,
+    )
 
     #
     # Integration clients (S6.2): OAuth 2.0 client credentials at
@@ -389,7 +409,7 @@ Authorization: Bearer <accessToken>
 ### Flow
 
 1. **Login** — `POST /api/auth/login` with `{ "username": "...", "password": "..." }`. Every token belongs to one tenant (company), the `tid` claim:
-   - a user with **one** active tenant gets the `accessToken` and its `tenant` in the body, and the refresh token in the `faclab_refresh` cookie (`HttpOnly`, `SameSite=Strict`, `Path=/api/auth`);
+   - a user with **one** active tenant gets the `accessToken` and its `tenant` in the body, and the refresh token in the `__Secure-faclab_refresh` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`; `faclab_refresh` without HTTPS);
    - a user with **several** gets a short-lived `selectionToken` and the list of `tenants`, and calls `POST /api/auth/select-tenant` with `{ "tenantId": "..." }` and `Authorization: Bearer <selectionToken>`, which answers like a one-tenant login.
 2. **Authenticated calls** — send `Authorization: Bearer <accessToken>` on every request. **Switching tenants** is `POST /api/auth/select-tenant` with the current access token: it opens a session for the new tenant and closes the current one.
 3. **Refresh** — when the access token expires (the API responds with a `TOKEN_EXPIRED` error), `POST /api/auth/refresh` with no body: the cookie identifies the session. Each refresh rotates the cookie; presenting an already used refresh token revokes the session (`TOKEN_REUSED`).
@@ -403,8 +423,11 @@ Browsers must send these three auth calls with credentials (`withCredentials` / 
 | Token | Default TTL | Env override |
 |-------|-------------|--------------|
 | Access | 15 minutes | `JWT_ACCESS_TTL_SECONDS` |
-| Refresh | 7 days | `JWT_REFRESH_TTL_SECONDS` |
+| Refresh | 7 days without use | `JWT_REFRESH_TTL_SECONDS` |
+| Session, from the login | 12 hours at most, however often it refreshes | `AUTH_SESSION_MAX_AGE_SECONDS` |
 | Tenant selection | 5 minutes | `JWT_SELECTION_TTL_SECONDS` |
+
+Every access token is checked against its session: once the session ends (logout, a removed user, a new role, branches or password, its maximum age) the token answers 401 `SESSION_ENDED` within seconds. Without a token, 401 `AUTHENTICATION_REQUIRED`.
 
 Tokens are signed with Ed25519 (`EdDSA`); the public keys, by `kid`, are at `GET /.well-known/jwks.json`. The issuer claim is `JWT_ISSUER` (default `faclab-core`) and `aud` names `faclab-core` (access tokens also `faclab-invoicing`).
 

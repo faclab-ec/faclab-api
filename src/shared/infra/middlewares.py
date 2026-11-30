@@ -33,6 +33,10 @@ ERROR_CODE_TO_STATUS = {
     "TOKEN_EXPIRED": 401,
     "TOKEN_REUSED": 401,
     "TENANT_REQUIRED": 401,
+    # No token, or one of a session that ended (S9.4)
+    "AUTHENTICATION_REQUIRED": 401,
+    "SESSION_ENDED": 401,
+    "AUTH_UNAVAILABLE": 503,
     "PERMISSION_DENIED": 403,
     "PASSWORD_CHANGE_REQUIRED": 403,
     "NO_ACTIVE_TENANT": 403,
@@ -52,6 +56,8 @@ ERROR_CODE_TO_STATUS = {
     "INVALID_IDEMPOTENCY_KEY": 422,
     "IDEMPOTENCY_KEY_REUSED": 422,
     "QUANTITY_PRECISION_EXCEEDED": 422,
+    # A password the policy refuses (S9.4); `reason` says why
+    "WEAK_PASSWORD": 422,
     # A reference checked by a command, not by a foreign key (an integration
     # client's branches, S6.2); a foreign key's answers the same
     "REFERENCE_NOT_FOUND": 422,
@@ -328,10 +334,15 @@ _SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
 }
+# Responses of the API carry tokens or people's data: no browser or proxy keeps
+# them (S9.4, ASVS 14.3.2). A route that sets its own Cache-Control keeps it;
+# the docs, the JWKS and the health checks may be cached
+_NO_STORE_PREFIX = "/api/"
 
 
 class SecurityHeadersMiddleware:
-    """Adds basic security headers to every HTTP response."""
+    """Adds basic security headers to every HTTP response, and
+    `Cache-Control: no-store` to those of the API."""
 
     def __init__(self, app: ASGIApp):
         self.app = app
@@ -346,6 +357,8 @@ class SecurityHeadersMiddleware:
                 headers = MutableHeaders(scope=message)
                 for name, value in _SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
+                if scope["path"].startswith(_NO_STORE_PREFIX):
+                    headers.setdefault("Cache-Control", "no-store")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

@@ -1,8 +1,8 @@
-# ASVS 5.0 nivel 2: cumplimiento de Faclab (S9.3)
+# ASVS 5.0 nivel 2: cumplimiento de Faclab (S9.3, al día con S9.4)
 
 > Revisión de 2026-11-27 sobre faclab-core, faclab-invoicing, faclab-web, faclab-infra y staging, con el código de
 > las ramas `fix/s9-3-revision-de-seguridad`. El informe, con los hallazgos `S-xx`, las pruebas y los escaneos, está en
-> [SEGURIDAD.md](SEGURIDAD.md).
+> [SEGURIDAD.md](SEGURIDAD.md). S9.4 (2026-11-30, sesiones y contraseñas) actualizó 19 filas de V3, V6, V7, V10 y V14.
 
 Fuente: los 253 requisitos de nivel 1 y 2 del archivo JSON oficial de OWASP ASVS 5.0.0
 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`). Cada requisito se comprobó contra el código, la
@@ -19,27 +19,26 @@ configuración del stack de producción y las pruebas; la evidencia apunta al ar
 |---|---|---|---|---|
 | V1. Codificación y saneamiento | 19 | 2 | 0 | 6 |
 | V2. Validación y lógica de negocio | 10 | 1 | 0 | 0 |
-| V3. Seguridad del frontend web | 15 | 4 | 0 | 0 |
+| V3. Seguridad del frontend web | 16 | 3 | 0 | 0 |
 | V4. API y servicios web | 2 | 1 | 1 | 6 |
 | V5. Manejo de archivos | 8 | 0 | 0 | 1 |
-| V6. Autenticación | 15 | 2 | 6 | 12 |
-| V7. Gestión de sesiones | 7 | 5 | 4 | 2 |
+| V6. Autenticación | 21 | 1 | 1 | 12 |
+| V7. Gestión de sesiones | 15 | 1 | 0 | 2 |
 | V8. Autorización | 5 | 2 | 0 | 0 |
 | V9. Tokens autocontenidos | 7 | 0 | 0 | 0 |
 | V10. OAuth y OIDC | 8 | 0 | 0 | 21 |
 | V11. Criptografía | 7 | 6 | 1 | 0 |
 | V12. Comunicación segura | 4 | 1 | 2 | 2 |
 | V13. Configuración | 7 | 6 | 0 | 0 |
-| V14. Protección de datos | 6 | 2 | 1 | 0 |
+| V14. Protección de datos | 7 | 2 | 0 | 0 |
 | V15. Codificación y arquitectura seguras | 9 | 4 | 0 | 0 |
 | V16. Registro de seguridad y manejo de errores | 11 | 4 | 1 | 0 |
 | V17. WebRTC | 0 | 0 | 0 | 7 |
-| **Total (253)** | **140** | **40** | **16** | **57** |
+| **Total (253)** | **156** | **34** | **6** | **57** |
 
-De los 196 requisitos que aplican, 140 se cumplen, 40 en parte y 16 no. Los
-incumplimientos de nivel 1 son 6.2.4 (contraseñas comunes), 6.2.8 (truncado de bcrypt) y 7.4.1 (access token vigente tras el
-logout), y van en S9.4, antes del piloto; el de nivel 2 más importante, 6.3.3 (segundo factor), va en S9.5, también antes del
-piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
+De los 196 requisitos que aplican, 156 se cumplen, 34 en parte y 6 no. No queda ningún incumplimiento de nivel 1: S9.4
+cerró 6.2.4 (contraseñas comunes), 6.2.8 (truncado de bcrypt) y 7.4.1 (access token vigente tras el logout). El de nivel 2 más
+importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 
 ## V1. Codificación y saneamiento
 
@@ -95,7 +94,7 @@ piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 |---|---|---|---|---|
 | 3.2.1 | L1 | Evitar que el navegador interprete contenido en otro contexto | Cumple | `nosniff` en todas las respuestas, tipos de contenido correctos, CSP en la app. |
 | 3.2.2 | L1 | Mostrar texto con funciones seguras | Cumple | React; sin `dangerouslySetInnerHTML` ni `innerHTML` en web. |
-| 3.3.1 | L1 | Cookies con Secure y prefijo __Host- o __Secure- | Parcial | `faclab_refresh` es Secure, HttpOnly y SameSite=Strict, sin prefijo (S-35, S9.4). |
+| 3.3.1 | L1 | Cookies con Secure y prefijo __Host- o __Secure- | Cumple | `__Secure-faclab_refresh`: Secure, HttpOnly y SameSite=Strict (S9.4, S-35). Sin HTTPS (local) conserva `faclab_refresh`, que el navegador no aceptaría con el prefijo. |
 | 3.3.2 | L2 | SameSite según el propósito | Cumple | `SameSite=Strict` (`src/auth/infra/cookies.py`). |
 | 3.3.3 | L2 | Prefijo __Host- salvo cookies compartidas | Parcial | Desviación: `__Host-` exige `Path=/` y la cookie se limita a `Path=/api/auth` para no viajar en cada request (S-35). |
 | 3.3.4 | L2 | HttpOnly en cookies que el script no necesita | Cumple | La cookie de refresh es HttpOnly; el access token vive en memoria. |
@@ -147,20 +146,20 @@ piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 | Id | Nivel | Requisito | Estado | Evidencia y notas |
 |---|---|---|---|---|
 | 6.1.1 | L1 | Documentar límites y anti automatización contra ataques de credenciales | Cumple | `docs/auth-spec.md` (bloqueo por usuario e IP) y los límites de Caddy (`deploy/production/README.md`). |
-| 6.1.2 | L2 | Lista documentada de palabras del contexto prohibidas en contraseñas | No cumple | No existe (S-20, S9.4). |
+| 6.1.2 | L2 | Lista documentada de palabras del contexto prohibidas en contraseñas | Cumple | `docs/auth-spec.md` (Passwords): Faclab, el rubro, el nombre y el RUC de la empresa, el usuario, su email y su nombre (S9.4). |
 | 6.1.3 | L2 | Documentar todas las vías de autenticación | Cumple | Usuarios, operadores de plataforma y clientes OAuth en `docs/auth-spec.md` y ADR-0013. |
-| 6.2.1 | L1 | Contraseñas de al menos 8 caracteres | Cumple | Mínimo 8 (`PlainPassword`); se recomienda subirlo a 15 en S9.4. |
+| 6.2.1 | L1 | Contraseñas de al menos 8 caracteres | Cumple | Mínimo 12 (`src/auth/domain/passwords.py`, S9.4). |
 | 6.2.2 | L1 | Los usuarios pueden cambiar su contraseña | Cumple | `POST /api/auth/change-password`. |
 | 6.2.3 | L1 | El cambio pide la contraseña actual y la nueva | Cumple | `change_password.py`. |
-| 6.2.4 | L1 | Rechazar las 3000 contraseñas más comunes | No cumple | No se comprueba (S-20, S9.4). |
+| 6.2.4 | L1 | Rechazar las 3000 contraseñas más comunes | Cumple | Lista local de 96.790 (SecLists, MIT) más palabras de Ecuador; también con dígitos o símbolos alrededor y números leídos como letras: 422 `WEAK_PASSWORD` (S9.4, S-20). |
 | 6.2.5 | L1 | Sin reglas de composición | Cumple | Solo longitud. |
 | 6.2.6 | L1 | Campos de contraseña enmascarados | Cumple | `PasswordInput` en web. |
 | 6.2.7 | L1 | Permitir pegar y gestores de contraseñas | Cumple | No se bloquea el pegado. |
-| 6.2.8 | L1 | Verificar la contraseña exacta, sin truncarla | No cumple | bcrypt usa solo los primeros 72 bytes (S-20, S9.4). |
-| 6.2.9 | L2 | Permitir contraseñas de 64 caracteres o más | Parcial | Se aceptan hasta 128, pero se truncan a 72 bytes (S-20). |
+| 6.2.8 | L1 | Verificar la contraseña exacta, sin truncarla | Cumple | `bcrypt_sha256` (HMAC-SHA256 antes de bcrypt): cuenta cada byte; un hash bcrypt anterior nunca compara una contraseña de más de 72 bytes y se reemplaza en el login (S9.4, `test_sessions.py`). |
+| 6.2.9 | L2 | Permitir contraseñas de 64 caracteres o más | Cumple | Hasta 128 caracteres, sin truncar (S9.4). |
 | 6.2.10 | L2 | Sin rotación periódica obligatoria | Cumple | No se exige. |
-| 6.2.11 | L2 | Usar la lista de palabras del contexto | No cumple | No existe (S-20, S9.4). |
-| 6.2.12 | L2 | Rechazar contraseñas filtradas | No cumple | No se comprueba (S-20, S9.4). |
+| 6.2.11 | L2 | Usar la lista de palabras del contexto | Cumple | `PasswordPolicy` la aplica al crear, cambiar y resetear (S9.4). |
+| 6.2.12 | L2 | Rechazar contraseñas filtradas | Cumple | Contra un conjunto local de contraseñas filtradas (las 100.000 más usadas de 10 millones, SecLists), sin enviar la contraseña a ningún servicio (S9.4). |
 | 6.3.1 | L1 | Controles contra relleno de credenciales y fuerza bruta | Cumple | Bloqueo por usuario (5) e IP (20) en 15 min, hash ficticio para usuarios inexistentes, 20 logins por minuto por IP en Caddy; prueba manual §5.5. |
 | 6.3.2 | L1 | Sin cuentas por defecto | Cumple | El primer admin se crea con contraseña propia (`AUTH_SEED_*`, `PROVISION_ADMIN_PASSWORD`). |
 | 6.3.3 | L2 | Segundo factor o combinación de factores (L2) | No cumple | No hay segundo factor (S-21, S9.5). |
@@ -186,22 +185,22 @@ piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 
 | Id | Nivel | Requisito | Estado | Evidencia y notas |
 |---|---|---|---|---|
-| 7.1.1 | L2 | Documentar inactividad y vida máxima de sesión, con justificación | Parcial | Duraciones en `docs/auth-spec.md`; falta la vida absoluta y su justificación (S-19, S9.4). |
-| 7.1.2 | L2 | Documentar sesiones concurrentes por cuenta | No cumple | No está documentado (S9.4). |
+| 7.1.1 | L2 | Documentar inactividad y vida máxima de sesión, con justificación | Cumple | `docs/auth-spec.md` (Session lifetime): inactividad de 7 días, vida máxima de 12 h, con su porqué (S9.4). |
+| 7.1.2 | L2 | Documentar sesiones concurrentes por cuenta | Cumple | Hasta 10 por usuario y empresa; la siguiente cierra la más antigua (`AUTH_MAX_SESSIONS_PER_USER`, S9.4). |
 | 7.1.3 | L2 | Documentar sistemas de identidad federada | No aplica | No hay federación. |
 | 7.2.1 | L1 | Verificar tokens en el backend | Cumple | core e invoicing verifican cada request. |
 | 7.2.2 | L1 | Tokens dinámicos, no secretos estáticos | Cumple | Access tokens de 15 min y refresh rotativo. |
 | 7.2.3 | L1 | Tokens de referencia únicos y aleatorios | Cumple | El refresh lleva un `jti` aleatorio ligado a `auth_sessions`. |
 | 7.2.4 | L1 | Nuevo token al autenticar y fin del anterior | Cumple | Login crea sesión; cambiar de empresa revoca la sesión anterior. |
-| 7.3.1 | L2 | Tiempo de inactividad que exige reautenticar | Parcial | El refresh vence a los 7 días sin uso; falta documentar la decisión (S9.4). |
-| 7.3.2 | L2 | Vida máxima absoluta de la sesión | No cumple | El refresh se extiende en cada uso (S-19, S9.4). |
-| 7.4.1 | L1 | Al cerrar la sesión no se puede seguir usando | No cumple | El refresh se revoca al instante, pero el access token vale hasta 15 min (S-18, S9.4). |
-| 7.4.2 | L1 | Terminar sesiones al desactivar una cuenta | Parcial | Se revocan las sesiones; los access tokens emitidos viven hasta 15 min (S-18). |
+| 7.3.1 | L2 | Tiempo de inactividad que exige reautenticar | Cumple | 7 días sin refresh, acotados por la vida máxima; decisión en `docs/auth-spec.md` (S9.4). |
+| 7.3.2 | L2 | Vida máxima absoluta de la sesión | Cumple | 12 h desde el login para todos los roles; ningún refresh la extiende y la cookie dura lo que le queda (S9.4, S-19). |
+| 7.4.1 | L1 | Al cerrar la sesión no se puede seguir usando | Cumple | Cada access token se comprueba contra su sesión: tras el logout responde `SESSION_ENDED` en segundos, en core e invoicing (S9.4, S-18, `test_sessions.py`). |
+| 7.4.2 | L1 | Terminar sesiones al desactivar una cuenta | Cumple | Desactivar, cambiar el rol o las sucursales cierra las sesiones y sus access tokens dejan de servir en segundos (S9.4). |
 | 7.4.3 | L2 | Opción de cerrar las otras sesiones al cambiar la contraseña | Cumple | Se cierran solas al cambiarla. |
 | 7.4.4 | L2 | Logout visible en las páginas autenticadas | Cumple | Menú de usuario de web. |
-| 7.4.5 | L2 | Los administradores pueden terminar sesiones | Parcial | Desactivar y resetear revocan; no hay acción explícita (S9.4). |
-| 7.5.1 | L2 | Reautenticar antes de cambiar atributos sensibles | Parcial | El cambio de contraseña pide la actual; el paso a producción pide el RUC; el resto no (S9.4/S9.5). |
-| 7.5.2 | L2 | El usuario ve y cierra sus sesiones activas | No cumple | No existe (S9.4). |
+| 7.4.5 | L2 | Los administradores pueden terminar sesiones | Cumple | `POST /api/admin/users/{id}/revoke-sessions`, auditado; botón «Cerrar sesiones» en web (S9.4). |
+| 7.5.1 | L2 | Reautenticar antes de cambiar atributos sensibles | Parcial | Piden la contraseña el cambio de contraseña y cerrar sesiones (S9.4); el paso a producción pide el RUC; el resto, con el segundo factor (S9.5). |
+| 7.5.2 | L2 | El usuario ve y cierra sus sesiones activas | Cumple | «Sesiones activas» en web (`GET /api/auth/sessions`); cerrar una o las demás pide la contraseña (S9.4). |
 | 7.6.1 | L2 | Vida de sesión entre RP e IdP | No aplica | No hay federación. |
 | 7.6.2 | L2 | Crear sesión requiere una acción del usuario | Cumple | Solo el login crea sesiones. |
 
@@ -248,7 +247,7 @@ piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 | 10.4.5 | L1 | Contra reutilización de refresh de clientes públicos | No aplica | Los clientes de integración no tienen refresh. |
 | 10.4.6 | L2 | PKCE en el code flow | No aplica | Sin code flow. |
 | 10.4.7 | L2 | Registro dinámico de clientes controlado | No aplica | Solo el ADMIN crea clientes. |
-| 10.4.8 | L2 | Refresh con vencimiento absoluto | No aplica | Sin refresh OAuth; el refresh propio de web no lo tiene (7.3.2, S-19). |
+| 10.4.8 | L2 | Refresh con vencimiento absoluto | No aplica | Sin refresh OAuth. El refresh propio de web vence con la vida máxima de la sesión (12 h, S9.4). |
 | 10.4.9 | L2 | Revocación de credenciales por un usuario autorizado | Cumple | El ADMIN revoca clientes y secretos (`/api/admin/integrations`). |
 | 10.4.10 | L2 | Cliente confidencial autenticado en el canal de fondo | Cumple | Basic o `client_secret_post`; secreto con SHA-256 (prueba manual §5.2). |
 | 10.4.11 | L2 | Solo los scopes necesarios al cliente | Cumple | El ADMIN elige los scopes y el plan los acota. |
@@ -325,7 +324,7 @@ piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 | 14.2.3 | L2 | Datos sensibles no enviados a terceros | Cumple | Sin rastreadores; la telemetría del navegador va al Collector propio con redacción. |
 | 14.2.4 | L2 | Controles de datos sensibles implementados | Cumple | Redacción de PII en logs y spans (S8.7), cifrado de certificados, exportación y baja. |
 | 14.3.1 | L1 | Borrar datos del cliente al cerrar sesión | Parcial | web borra su estado en memoria; no envía `Clear-Site-Data`. |
-| 14.3.2 | L2 | Cache-Control: no-store en respuestas sensibles | No cumple | Solo `/api/oauth/token` lo pone (S-22, S9.4). |
+| 14.3.2 | L2 | Cache-Control: no-store en respuestas sensibles | Cumple | Toda respuesta bajo `/api/` en core e invoicing, salvo las que ponen el suyo (S9.4, S-22). |
 | 14.3.3 | L2 | Sin datos sensibles en el almacenamiento del navegador | Cumple | localStorage solo guarda un indicador de sesión, sucursal y terminal, y el tema. |
 
 ## V15. Codificación y arquitectura seguras

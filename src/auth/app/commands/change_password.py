@@ -1,13 +1,14 @@
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from wireup import injectable
 
 from src.auth.app.repositories import AuthSessionRepository, UserRepository
 from src.auth.app.services.password_hasher import PasswordHasher
+from src.auth.app.services.password_policy import PasswordPolicy
 from src.auth.domain.events import UserPasswordChanged
 from src.auth.domain.exceptions import InvalidCredentialsError
-from src.auth.domain.value_objects import PlainPassword
 from src.shared.app.commands import Command, CommandHandler
 from src.shared.app.events import EventPublisher
 from src.shared.domain.exceptions import NotFoundError
@@ -20,6 +21,8 @@ class ChangePasswordCommand(Command):
     new_password: str = ""
     # The session making the change stays open; every other one is closed
     keep_session_id: int | None = None
+    # The tenant of the session: its name and RUC are context of the policy
+    tenant_id: UUID | None = None
 
 
 @injectable(lifetime="scoped")
@@ -30,21 +33,28 @@ class ChangePasswordCommandHandler(CommandHandler[ChangePasswordCommand, None]):
         session_repo: AuthSessionRepository,
         hasher: PasswordHasher,
         event_publisher: EventPublisher,
+        passwords: PasswordPolicy,
     ):
         self.repo = repo
         self.session_repo = session_repo
         self.hasher = hasher
         self.event_publisher = event_publisher
+        self.passwords = passwords
 
     def _handle(self, command: ChangePasswordCommand) -> None:
         user = self.repo.get_by_id(command.user_id)
         if user is None:
             raise NotFoundError(f"User with id {command.user_id} not found")
 
-        PlainPassword(command.new_password)
-
         if not self.hasher.verify(command.current_password, user.password_hash):
             raise InvalidCredentialsError("current password is incorrect")
+        self.passwords.ensure(
+            command.new_password,
+            tenant_id=command.tenant_id,
+            username=user.username,
+            email=user.email,
+            full_name=user.full_name,
+        )
 
         new_hash = self.hasher.hash(command.new_password)
         user.change_password(new_hash)

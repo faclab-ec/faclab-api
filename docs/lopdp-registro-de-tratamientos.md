@@ -45,7 +45,7 @@ tiempo, dónde vive y quién lo recibe.
 | | |
 |---|---|
 | **Titulares** | Usuarios (administradores, cajeros, operadores) y operadores de Faclab |
-| **Datos** | Usuario, correo, nombre completo, contraseña (hash bcrypt), rol, sucursales, sesiones, intentos fallidos con IP |
+| **Datos** | Usuario, correo, nombre completo, contraseña (hash `bcrypt_sha256`), rol, sucursales, sesiones (con el navegador y la IP desde donde se abrieron, que el usuario ve en «Sesiones activas», S9.4), intentos fallidos con IP |
 | **Finalidad** | Autenticar, autorizar y proteger contra accesos indebidos |
 | **Base legal** | Ejecución del contrato; interés legítimo (seguridad) |
 | **Dónde** | core: `users` (identidad global), `memberships`, `user_branch_access`, `auth_sessions`, `login_failures` |

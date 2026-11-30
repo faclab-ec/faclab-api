@@ -21,6 +21,7 @@ from src.auth.infra.admin_routes import UserAdminRouter
 from src.auth.infra.jwks_routes import JwksRouter
 from src.auth.infra.middleware import AuthMiddleware
 from src.auth.infra.routes import AuthRouter
+from src.auth.infra.session_access import session_access
 from src.auth.infra.signing_keys import jwt_keys
 from src.auth.infra.token_service import JwtTokenService
 from src.background.messaging import create_messaging
@@ -577,11 +578,13 @@ def add_middlewares(target: FastAPI) -> None:
     # Outside the error handler, so its logs carry the request's tenant
     # Reads the signing keys now, so a bad one stops the startup
     # Integration clients' tokens check their client's state (S6.2); with
-    # INTEGRATIONS_ENABLED=false they are all invalid
+    # INTEGRATIONS_ENABLED=false they are all invalid. Users' tokens check
+    # their session (S9.4) unless AUTH_SESSION_CHECK_ENABLED=false
     target.add_middleware(
         AuthMiddleware,
         token_service=JwtTokenService(jwt_keys()),
         integrations=integration_access() if config.INTEGRATIONS_ENABLED else None,
+        sessions=session_access() if config.AUTH_SESSION_CHECK_ENABLED else None,
     )
     target.add_middleware(
         BodySizeLimitMiddleware,

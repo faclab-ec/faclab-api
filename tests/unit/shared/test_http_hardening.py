@@ -51,8 +51,10 @@ def test_a_token_without_tenant_must_log_in_again():
     assert response.json()["errors"][0]["code"] == "TENANT_REQUIRED"
 
 
-def test_a_short_new_password_does_not_reach_the_log(caplog):
-    secret = "Sh0rtPw"
+def test_a_rejected_new_password_does_not_reach_the_log(caplog):
+    # Over the request's limit: refused before any handler (the policy, S9.4,
+    # answers the rest)
+    secret = "Sh0rtPw" * 147
     with caplog.at_level(logging.DEBUG):
         response = TestClient(main.app).post(
             "/api/auth/change-password",

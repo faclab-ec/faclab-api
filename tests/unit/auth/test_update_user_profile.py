@@ -14,12 +14,14 @@ from src.auth.app.commands.update_user_profile import (
 from src.auth.domain.entities import AuthenticatedUser, Role, User
 from src.auth.domain.events import UserCreated
 from src.auth.domain.exceptions import UserInOtherTenantsError
+from src.auth.domain.passwords import WeakPasswordError
 from src.shared.app.plans import PlanLimitReachedError, PlanResource
 from src.shared.app.platform import UserIsPlatformOperatorError
 from src.shared.domain.exceptions import NotFoundError
-from src.tenancy.domain.entities import Membership
+from src.tenancy.domain.entities import Membership, Tenant
 from tests.audit import FakeAuditTrail
 from tests.operators import FakePlatformOperators
+from tests.passwords import STRONG_PASSWORD, password_policy
 from tests.plans import FakePlanLimits
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
@@ -118,11 +120,17 @@ def _create(**overrides) -> tuple[dict, Mock, Mock]:
         tenant_id=TENANT,
         username="ana",
         email="ana@x.ec",
-        password="Secret123",
+        password=STRONG_PASSWORD,
         **overrides,
     )
     result = CreateUserCommandHandler(
-        repo, memberships, hasher, publisher, FakePlanLimits(), FakeAuditTrail()
+        repo,
+        memberships,
+        hasher,
+        publisher,
+        FakePlanLimits(),
+        FakeAuditTrail(),
+        password_policy(),
     ).handle(command)
     return result, memberships, publisher
 
@@ -172,10 +180,13 @@ def test_a_user_beyond_the_plan_is_refused():
 
     with pytest.raises(PlanLimitReachedError):
         CreateUserCommandHandler(
-            repo, Mock(), Mock(), Mock(), limits, FakeAuditTrail()
+            repo, Mock(), Mock(), Mock(), limits, FakeAuditTrail(), password_policy()
         ).handle(
             CreateUserCommand(
-                tenant_id=TENANT, username="ana", email="ana@x.ec", password="Secret123"
+                tenant_id=TENANT,
+                username="ana",
+                email="ana@x.ec",
+                password=STRONG_PASSWORD,
             )
         )
     repo.create.assert_not_called()
@@ -185,3 +196,32 @@ def test_an_inactive_user_takes_no_seat():
     _, memberships, _ = _create(is_active=False)
 
     assert memberships.create.call_args.args[0].active is False
+
+
+def test_create_user_refuses_a_password_with_the_company_or_the_user():
+    tenant = Tenant(ruc="1799999990001", legal_name="Ferretería El Tornillo S.A.")
+    repo = Mock()
+    repo.get_by_username.return_value = None
+    repo.get_by_email.return_value = None
+    handler = CreateUserCommandHandler(
+        repo,
+        Mock(),
+        Mock(),
+        Mock(),
+        FakePlanLimits(),
+        FakeAuditTrail(),
+        password_policy(tenant),
+    )
+
+    for password in ("ElTornillo-Caja-1", "Ana-Supervisora-9", "c1799999990-caja"):
+        with pytest.raises(WeakPasswordError) as error:
+            handler.handle(
+                CreateUserCommand(
+                    tenant_id=tenant.id,
+                    username="ana",
+                    email="supervisora@x.ec",
+                    password=password,
+                )
+            )
+        assert error.value.reason == "context"
+    repo.create.assert_not_called()

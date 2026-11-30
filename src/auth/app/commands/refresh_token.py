@@ -7,6 +7,7 @@ from wireup import injectable
 from src.auth.app.commands.sessions import OpenedSession, branch_limit
 from src.auth.app.repositories import AuthSessionRepository, UserRepository
 from src.auth.app.services.token_service import TokenService
+from src.auth.domain.entities import SessionPolicy
 from src.auth.domain.exceptions import InvalidTokenError, TokenReusedError
 from src.shared.app.commands import Command, CommandHandler
 from src.tenancy.app.repositories import MembershipRepository
@@ -19,7 +20,8 @@ class RefreshTokenCommand(Command):
 
 @injectable(lifetime="scoped")
 class RefreshTokenCommandHandler(CommandHandler[RefreshTokenCommand, OpenedSession]):
-    """Rota el refresh token mientras la sesión siga activa, y la extiende.
+    """Rota el refresh token mientras la sesión siga activa, y la extiende
+    hasta su vida máxima (S9.4): pasada esa hora no se refresca más.
 
     Un refresh token ya rotado revoca la sesión (`TOKEN_REUSED`), salvo el
     inmediatamente anterior dentro de la gracia: ese recibe el par actual sin
@@ -35,11 +37,13 @@ class RefreshTokenCommandHandler(CommandHandler[RefreshTokenCommand, OpenedSessi
         session_repo: AuthSessionRepository,
         memberships: MembershipRepository,
         token_service: TokenService,
+        sessions: SessionPolicy,
     ):
         self.repo = repo
         self.session_repo = session_repo
         self.memberships = memberships
         self.token_service = token_service
+        self.sessions = sessions
 
     def _handle(self, command: RefreshTokenCommand) -> OpenedSession:
         claims = self.token_service.decode_refresh(command.refresh_token)
@@ -51,7 +55,7 @@ class RefreshTokenCommandHandler(CommandHandler[RefreshTokenCommand, OpenedSessi
         session = self.session_repo.first_for_update(id=claims.sid)
         if session is None or session.user_id != claims.sub:
             raise InvalidTokenError("session not found")
-        if not session.is_active(now):
+        if not self.sessions.is_active(session, now):
             raise InvalidTokenError("session ended")
         jti = session.refresh_jti
         if jti is None:
@@ -74,7 +78,8 @@ class RefreshTokenCommandHandler(CommandHandler[RefreshTokenCommand, OpenedSessi
         if access is None:
             raise InvalidTokenError("session ended")
 
-        session.extend(now + timedelta(seconds=self.token_service.refresh_ttl_seconds))
+        created_at = session.created_at or now
+        session.extend(self.sessions.expiry(created_at, now))
         session = self.session_repo.update(session)
         pair = self.token_service.issue_pair(
             user,
@@ -83,4 +88,6 @@ class RefreshTokenCommandHandler(CommandHandler[RefreshTokenCommand, OpenedSessi
             jti,
             branch_ids=branch_limit(self.memberships, access.membership),
         )
-        return OpenedSession(pair=pair, tenant=access.tenant)
+        return OpenedSession(
+            pair=pair, tenant=access.tenant, expires_at=session.expires_at
+        )

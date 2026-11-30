@@ -17,6 +17,10 @@ from src.auth.app.commands.deactivate_user import (
     DeactivateUserCommand,
     DeactivateUserCommandHandler,
 )
+from src.auth.app.commands.revoke_user_sessions import (
+    RevokeUserSessionsCommand,
+    RevokeUserSessionsCommandHandler,
+)
 from src.auth.app.commands.set_user_branches import (
     SetUserBranchesCommand,
     SetUserBranchesCommandHandler,
@@ -51,6 +55,7 @@ from src.auth.infra.validators import (
     UserBranchesResponse,
     UserQueryParams,
     UserResponse,
+    UserSessionsRevokedResponse,
 )
 from src.shared.infra.dependencies import get_meta
 from src.shared.infra.validators import (
@@ -144,6 +149,17 @@ class UserAdminRouter:
             responses=RESPONSES_COMMAND,
             dependencies=_perm,
         )(self.reset_password)
+        self.router.post(
+            "/{user_id}/revoke-sessions",
+            response_model=DataResponse[UserSessionsRevokedResponse],
+            summary="Close every session of the user in the caller's tenant",
+            description=(
+                "Its access tokens stop working within seconds (S9.4); the user "
+                "logs in again. Audited as `user.sessions_revoked`."
+            ),
+            responses=RESPONSES_COMMAND,
+            dependencies=_perm,
+        )(self.revoke_sessions)
 
     def list_users(
         self,
@@ -305,3 +321,17 @@ class UserAdminRouter:
             )
         )
         return DataResponse(data=UserResponse.model_validate(result), meta=meta)
+
+    def revoke_sessions(
+        self,
+        handler: Injected[RevokeUserSessionsCommandHandler],
+        user_id: int,
+        caller: AuthenticatedUser = Depends(_manage),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[UserSessionsRevokedResponse]:
+        result = handler.handle(
+            RevokeUserSessionsCommand(tenant_id=caller.tenant_id, user_id=user_id)
+        )
+        return DataResponse(
+            data=UserSessionsRevokedResponse.model_validate(result), meta=meta
+        )

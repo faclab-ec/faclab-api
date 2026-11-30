@@ -273,3 +273,32 @@ servicios, con el Collector descartándola, que es como está producción hoy.
 - Ajustar los umbrales con el tráfico del piloto y crear las alertas del navegador (S9.7).
 - Corregir la exportación de datos en faclab-infra (§9.2).
 - Medir con muchas empresas en la misma base.
+
+## 13. S9.4: el costo de validar cada token contra su sesión
+
+Desde S9.4 cada access token de una persona se comprueba contra su sesión (`sid`), con 5 s de caché por
+proceso: una lectura de `auth_sessions` por clave primaria cada 5 s por sesión y proceso. Con las 6
+cajas y 2 procesos son, a lo sumo, unas 2,4 consultas por segundo.
+
+Se midió el 2026-11-30 con el mismo método (§2) en una copia nueva de staging, con las imágenes de las
+ramas de S9.4. Venta rápida, corridas de 3 min (60/min) y 2 min (300 y 600/min), alternando la
+validación encendida, apagada (`AUTH_SESSION_CHECK_ENABLED=false`) y encendida otra vez:
+
+| Ventas/min | Encendida | Apagada | Encendida otra vez |
+|---|---|---|---|
+| 60 | mediana 63 ms, p95 119 ms | 65 / 212 ms | 71 / 268 ms |
+| 300 | 78 / 416 ms | 105 / 797 ms | 123 / 914 ms |
+| 600 | 2,9 / 9,0 s, 214 ventas no lanzadas | 2,9 / 9,7 s, 293 no lanzadas | — |
+
+Ningún error en ninguna corrida.
+
+- **La validación no tiene un costo medible.** Las tres columnas empeoran en el orden en que se
+  corrieron, con o sin ella: es la deriva del entorno, no la validación.
+- **Las cifras absolutas son peores que las de §4**, ya desde 300 ventas por minuto, y en este
+  entorno 600 ya satura con la validación encendida o apagada. La Mac tenía otra carga (promedio de
+  5 a 9 antes de empezar) y los datos crecen entre corridas. A 60 por minuto la mediana sigue en la
+  línea base (§3: 67 ms). Repetir la rampa en el primer VPS (§12) dirá la capacidad real.
+- **El script vuelve a iniciar sesión por cada usuario virtual** a los 10 minutos, y un usuario tiene
+  a lo sumo 10 sesiones por empresa (`AUTH_MAX_SESSIONS_PER_USER`). Una corrida de más de 10 minutos
+  con más de 10 usuarios virtuales por cajero cerraría sesiones en uso: hay que subir ese límite en el
+  override de carga o mantener las corridas cortas (`tests/load/README.md`).

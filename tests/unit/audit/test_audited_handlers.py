@@ -40,6 +40,7 @@ from src.shared.domain.tax import ConstructionMaterialCode, TaxCode
 from src.tenancy.domain.entities import Membership
 from tests.audit import FakeAuditTrail
 from tests.costs import inventory_costs
+from tests.passwords import STRONG_PASSWORD, password_policy
 from tests.plans import FakePlanLimits
 from tests.presentations import FakeProductPresentations
 from tests.quantities import FakeProductQuantities
@@ -180,13 +181,19 @@ def _create_user(audit: FakeAuditTrail) -> None:
     hasher = Mock()
     hasher.hash.return_value = "hash"
     CreateUserCommandHandler(
-        users, memberships, hasher, MagicMock(), FakePlanLimits(), audit
+        users,
+        memberships,
+        hasher,
+        MagicMock(),
+        FakePlanLimits(),
+        audit,
+        password_policy(),
     ).handle(
         CreateUserCommand(
             tenant_id=TENANT,
             username="ana",
             email="ana@example.com",
-            password="Secreta-123",
+            password=STRONG_PASSWORD,
             role=Role.CASHIER.value,
             full_name="Ana Pérez",
         )
@@ -228,7 +235,7 @@ def test_a_role_change_keeps_both_roles_by_name():
     memberships.update.side_effect = lambda membership: membership
     audit = FakeAuditTrail()
 
-    UpdateUserRoleCommandHandler(users, memberships, audit).handle(
+    UpdateUserRoleCommandHandler(users, Mock(), memberships, audit).handle(
         UpdateUserRoleCommand(tenant_id=TENANT, user_id=5, role=Role.MANAGER.value)
     )
 

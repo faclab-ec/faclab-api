@@ -36,9 +36,9 @@ def test_setting_the_branches_replaces_them_on_the_locked_membership():
     membership = _membership()
     memberships = _memberships(membership, branch_ids=[1, 3])
 
-    result = SetUserBranchesCommandHandler(memberships, FakeAuditTrail()).handle(
-        SetUserBranchesCommand(tenant_id=TENANT, user_id=2, branch_ids=[3, 1])
-    )
+    result = SetUserBranchesCommandHandler(
+        memberships, Mock(), FakeAuditTrail()
+    ).handle(SetUserBranchesCommand(tenant_id=TENANT, user_id=2, branch_ids=[3, 1]))
 
     memberships.get_for.assert_called_once_with(TENANT, 2, for_update=True)
     memberships.set_branches.assert_called_once_with(membership, [3, 1])
@@ -49,7 +49,7 @@ def test_a_user_of_another_tenant_is_not_found():
     memberships = _memberships(None)
 
     with pytest.raises(NotFoundError):
-        SetUserBranchesCommandHandler(memberships, FakeAuditTrail()).handle(
+        SetUserBranchesCommandHandler(memberships, Mock(), FakeAuditTrail()).handle(
             SetUserBranchesCommand(tenant_id=TENANT, user_id=2, branch_ids=[1])
         )
     memberships.set_branches.assert_not_called()
@@ -63,3 +63,28 @@ def test_no_branches_means_all_of_them():
     )
 
     assert result == {"user_id": 2, "branch_ids": []}
+
+
+def test_other_branches_close_the_users_sessions_in_the_tenant():
+    memberships = _memberships(_membership())
+    memberships.branch_ids.side_effect = [[1], [1, 3]]
+    sessions = Mock()
+
+    SetUserBranchesCommandHandler(memberships, sessions, FakeAuditTrail()).handle(
+        SetUserBranchesCommand(tenant_id=TENANT, user_id=2, branch_ids=[1, 3])
+    )
+
+    # Its tokens carry the old branches (`bids`, S9.4)
+    assert sessions.revoke_all_for_user.call_args.args[0] == 2
+    assert sessions.revoke_all_for_user.call_args.kwargs == {"tenant_id": TENANT}
+
+
+def test_the_same_branches_keep_the_sessions():
+    memberships = _memberships(_membership(), branch_ids=[1, 3])
+    sessions = Mock()
+
+    SetUserBranchesCommandHandler(memberships, sessions, FakeAuditTrail()).handle(
+        SetUserBranchesCommand(tenant_id=TENANT, user_id=2, branch_ids=[3, 1])
+    )
+
+    sessions.revoke_all_for_user.assert_not_called()

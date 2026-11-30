@@ -9,7 +9,7 @@ from src.auth.app.commands.select_tenant import (
     SelectTenantCommandHandler,
 )
 from src.auth.app.services.token_service import TokenClaims, TokenPair
-from src.auth.domain.entities import AuthSession, Role, User
+from src.auth.domain.entities import AuthSession, Role, SessionPolicy, User
 from src.auth.domain.exceptions import InvalidTokenError, TenantAccessDeniedError
 from src.tenancy.app.types import TenantAccess
 from src.tenancy.domain.entities import Membership, Tenant
@@ -72,7 +72,9 @@ def _handler(claims=None, user=None, access=ACCESS, current=None):
     token_service.issue_pair.return_value = TokenPair(
         access_token="a", refresh_token="r", expires_in=900
     )
-    handler = SelectTenantCommandHandler(repo, session_repo, memberships, token_service)
+    handler = SelectTenantCommandHandler(
+        repo, session_repo, memberships, token_service, SessionPolicy()
+    )
     return handler, session_repo, memberships, token_service
 
 

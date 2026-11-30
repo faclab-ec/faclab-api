@@ -46,7 +46,7 @@ def test_the_sandbox_is_ready_for_the_public_api(
     pg_engine, client: TestClient, monkeypatch, tmp_path, capsys
 ):
     monkeypatch.setenv("ENVIRONMENT", "local")
-    monkeypatch.setenv("PROVISION_ADMIN_PASSWORD", "Sandbox-Admin-2026!")
+    monkeypatch.setenv("PROVISION_ADMIN_PASSWORD", "Granos-de-Cafe-2026")
     credentials = tmp_path / "sandbox.env"
 
     code = sandbox.main(
@@ -103,7 +103,7 @@ def test_the_sandbox_is_ready_for_the_public_api(
 
 def test_a_second_run_keeps_the_data_unless_reset(pg_engine, monkeypatch, tmp_path):
     monkeypatch.setenv("ENVIRONMENT", "local")
-    monkeypatch.setenv("PROVISION_ADMIN_PASSWORD", "Sandbox-Admin-2026!")
+    monkeypatch.setenv("PROVISION_ADMIN_PASSWORD", "Granos-de-Cafe-2026")
     credentials = tmp_path / "sandbox.env"
     assert (
         sandbox.main(

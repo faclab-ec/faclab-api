@@ -15,7 +15,7 @@ This document is a self-contained contract for implementing authentication and a
 - **Auth header** (protected routes): `Authorization: Bearer <accessToken>`.
 - **Public routes** (no auth header required): `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`. `POST /api/auth/select-tenant` authenticates itself with the login's selection token or the current access token.
 - **Tenants**: every session and token belongs to one tenant (company, one RUC); see §2.0. The frontend never sends a tenant id except to `select-tenant`.
-- **Refresh cookie**: the refresh token never appears in a body. Login, select-tenant and refresh set it in the `faclab_refresh` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`; without `Secure` locally), refresh reads it and logout clears it. Browsers must send these calls with credentials (`withCredentials: true` / `credentials: "include"`); the API allows credentials for the origins in `CORS_ORIGINS`.
+- **Refresh cookie**: the refresh token never appears in a body. Login, select-tenant and refresh set it in the `__Secure-faclab_refresh` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/auth`; locally, without `AUTH_COOKIE_SECURE`, `faclab_refresh` without `Secure`), refresh reads it and logout clears it. Browsers must send these calls with credentials (`withCredentials: true` / `credentials: "include"`); the API allows credentials for the origins in `CORS_ORIGINS`.
 - **Response envelope** (success):
   ```json
   { "data": { ... }, "meta": { "requestId": "uuid", "timestamp": "ISO-8601" } }
@@ -118,7 +118,7 @@ Admin: `user:manage`, `audit:read`, `import:write` (S5.8)
 
 Validation: `username` 1..64 chars, `password` 1..128 chars.
 
-**200 Response, one active tenant**: the session opens in it (plus `Set-Cookie: faclab_refresh=...; HttpOnly; Path=/api/auth; SameSite=strict`)
+**200 Response, one active tenant**: the session opens in it (plus `Set-Cookie: __Secure-faclab_refresh=...; HttpOnly; Secure; Max-Age=<what is left of the session>; Path=/api/auth; SameSite=strict`)
 ```json
 {
   "data": {
@@ -189,9 +189,9 @@ Opens a session in one of the user's tenants. Used after a login that returned `
 
 ### 3.2 `POST /api/auth/refresh`
 
-**Request**: no body; the `faclab_refresh` cookie identifies the session.
+**Request**: no body; the refresh cookie (`__Secure-faclab_refresh`, or `faclab_refresh` without HTTPS and from before S9.4) identifies the session.
 
-**200 Response**: same shape as a one-tenant `/login` (with the session's `tenant`), with a new access token and a new refresh cookie of the same session. The session's expiry moves forward 7 days. The tenant doesn't change; the role is re-read from the membership, so a role change shows up here.
+**200 Response**: same shape as a one-tenant `/login` (with the session's `tenant`), with a new access token and a new refresh cookie of the same session. The session's expiry moves forward 7 days, never past its maximum age: 12 hours from the login (`AUTH_SESSION_MAX_AGE_SECONDS`, S9.4); after that the refresh fails with `INVALID_TOKEN` and the user logs in again. The tenant doesn't change.
 
 **Rotation**: each refresh replaces the refresh token; only the newest one is valid. Presenting an already used refresh token means it may have been stolen, so the session is revoked and the call fails with `TOKEN_REUSED`. One exception keeps concurrent tabs (or a lost response) working: the token replaced less than `JWT_REFRESH_REUSE_GRACE_SECONDS` ago (default 30) gets the current session's token back without rotating again.
 
@@ -199,14 +199,14 @@ Opens a session in one of the user's tenants. Used after a login that returned `
 | Status | Code | Meaning |
 |---|---|---|
 | 401 | `TOKEN_EXPIRED` | Refresh token expired → force re-login |
-| 401 | `INVALID_TOKEN` | No cookie, not a refresh token / malformed, or its session ended (logout, password change or reset, removed from the tenant, tenant suspended, switched tenants) → force re-login |
+| 401 | `INVALID_TOKEN` | No cookie, not a refresh token / malformed, or its session ended (logout, password change or reset, removed from the tenant, a new role or branches, closed by the user or an admin, tenant suspended, switched tenants, maximum age reached) → force re-login |
 | 401 | `TOKEN_REUSED` | An already used refresh token; the session is now revoked → force re-login |
 
 ### 3.3 `POST /api/auth/logout`
 
-**Request**: no body; reads the `faclab_refresh` cookie.
+**Request**: no body; reads the refresh cookie.
 
-**204**, always, and the cookie is cleared: the session is revoked, so its refresh token can't be used again. A missing, expired, invalid or already-closed token leaves nothing to close and also returns 204. Clear the in-memory session afterwards; the access token keeps working until it expires (15 min).
+**204**, always, and the cookie is cleared: the session is revoked, so its refresh token can't be used again and its access tokens answer `SESSION_ENDED` within seconds (S9.4). A missing, expired, invalid or already-closed token leaves nothing to close and also returns 204. Clear the in-memory session afterwards.
 
 ---
 
@@ -254,9 +254,9 @@ Use this to build the in-memory session (`tenant`, `role`, `permissions: Set<str
 
 **Request**
 ```json
-{ "currentPassword": "old", "newPassword": "newAtLeast8" }
+{ "currentPassword": "old", "newPassword": "<12 to 128 characters>" }
 ```
-Validation: `newPassword` ≥ 8 chars, ≤ 128.
+Validation: the password policy (S9.4, `docs/auth-spec.md`): 12 to 128 characters, not a common or breached password, without the tenant's name or RUC, the username, the email or the full name. Refused: 422 `WEAK_PASSWORD` with `reason` (`too_short`, `too_long`, `common`, `context`).
 
 **204 No Content** on success (no body).
 
@@ -264,7 +264,7 @@ Validation: `newPassword` ≥ 8 chars, ≤ 128.
 | Status | Code | Meaning |
 |---|---|---|
 | 401 | `INVALID_CREDENTIALS` | `currentPassword` wrong |
-| 422 | `VALIDATION_ERROR` | `newPassword` too short (the rejected value never reaches the logs) |
+| 422 | `WEAK_PASSWORD` | `newPassword` breaks the policy; `reason` says why (the rejected value never reaches the logs) |
 | 401 | `TOKEN_EXPIRED` / `INVALID_TOKEN` | Auth problem |
 
 **Frontend behavior**:
@@ -275,6 +275,12 @@ Validation: `newPassword` ≥ 8 chars, ≤ 128.
 
   Do this automatically after a 204; otherwise the UI stays stuck on the "must change password" screen even though the DB is updated.
 - After success (and token rotation), call `GET /api/auth/me` to confirm `mustChangePassword: false`.
+
+### 4.3 The user's sessions (S9.4)
+
+- `GET /api/auth/sessions` → `ListResponse<Session>`: the user's active sessions in every tenant, newest first. Each one: `id`, `tenantId`, `tenantName`, `createdAt` (the login), `lastUsedAt` (its last refresh: within 15 minutes while a tab is open), `expiresAt` (never past the maximum age), `userAgent` and `ipAddress` of the login, `current` (this request's session). Times in UTC.
+- `POST /api/auth/sessions/{id}/revoke` and `POST /api/auth/sessions/revoke-others`, body `{"password": "..."}` (closing asks for the password again, ASVS 7.5.2) → `DataResponse<{revoked}>`. A wrong password is 401 `INVALID_CREDENTIALS`; another user's session 404 `NOT_FOUND`. Closing this request's own session also clears the refresh cookie (send it `withCredentials`) and the client signs out. `revoke-others` keeps the current one.
+- `GET /api/auth/session` → 204 while the token's session is open (faclab-invoicing asks it; the client doesn't need it).
 
 ---
 
@@ -327,12 +333,12 @@ Everything here happens **inside the caller's tenant** (the `tid` of the token):
 {
   "username": "cashier01",
   "email": "c01@faclab.local",
-  "password": "MinLen8!",
+  "password": "<the password policy's>",
   "role": 5,
   "fullName": "Luis Cajero"
 }
 ```
-Validation: `username` 1..64, `email` 1..128, `password` 8..128, `role` 1..5 (defaults to 4 `VIEWER`), `fullName` optional ≤ 64.
+Validation: `username` 1..64, `email` 1..128, `password` by the password policy (`WEAK_PASSWORD`, 422, as in §4.2), `role` 1..5 (defaults to 4 `VIEWER`), `fullName` optional ≤ 64.
 
 `fullName` is the name the user signs documents with (shift cashier, POS sale, cash movement, refund, adjustment, transfer); without one, the username signs. The API takes it from the token, never from the request body.
 
@@ -371,7 +377,11 @@ No body. Gives the user back access to the caller's tenant (activates the member
 
 ### 5.6 `POST /api/admin/users/{userId}/deactivate`
 
-No body. Removes the user from the caller's tenant (deactivates the membership); their other tenants don't change. Returns updated `UserResponse`. Their sessions in this tenant are revoked: their **access tokens still work until they expire**, but `/refresh` fails with `INVALID_TOKEN`. 409 `LAST_ADMIN` if they are the tenant's only active admin.
+No body. Removes the user from the caller's tenant (deactivates the membership); their other tenants don't change. Returns updated `UserResponse`. Their sessions in this tenant are revoked: their access tokens answer `SESSION_ENDED` within seconds and `/refresh` fails with `INVALID_TOKEN` (S9.4). 409 `LAST_ADMIN` if they are the tenant's only active admin.
+
+### 5.6bis `POST /api/admin/users/{userId}/revoke-sessions`
+
+No body. Closes every session of the user in the caller's tenant (a lost device, an exposed password; ASVS 7.4.5) without changing anything else: their access tokens answer `SESSION_ENDED` within seconds. Audited as `user.sessions_revoked`. **200** `DataResponse<{userId, revoked}>`. A new role (§5.4) or new branches (§5.4ter) close the sessions too.
 
 ### 5.7 `POST /api/admin/users/{userId}/reset-password` — admin-assisted reset
 
@@ -381,7 +391,7 @@ Use this when a non-admin user forgets their password. Sets a temporary password
 ```json
 { "newPassword": "TempPass123" }
 ```
-Validation: `newPassword` 8..128 chars.
+Validation: the password policy, as in §4.2 (`WEAK_PASSWORD`, 422).
 
 **200 Response**: `DataResponse<UserResponse>` with `mustChangePassword: true`.
 
@@ -434,10 +444,10 @@ Since there is no email-based self-service reset yet, the procedure for a user w
 
 - Tokens are JWT signed with Ed25519 (`EdDSA`, public keys at `/.well-known/jwks.json`; opaque to the frontend; do **not** parse claims client-side for auth decisions — rely on `/me`).
 - On login, `expiresIn` is the access TTL in seconds.
-- Login (one tenant) or select-tenant opens a **session** (`auth_sessions`) in one tenant; both tokens carry its id in the `sid` claim and the tenant in `tid`. `/refresh` only works while the session is active and pushes its expiry forward, so an active user stays signed in.
+- Login (one tenant) or select-tenant opens a **session** (`auth_sessions`) in one tenant; both tokens carry its id in the `sid` claim and the tenant in `tid`. `/refresh` only works while the session is active and pushes its expiry forward, up to its maximum age of 12 hours from the login (S9.4). A user has at most 10 active sessions per tenant: opening one more closes the oldest.
 - An access token without `tid` answers 401 `TENANT_REQUIRED` on every protected route: log in again.
 - The refresh token also carries `jti`, the rotation the session currently accepts (`auth_sessions.refresh_jti`). See §3.2 for rotation, the grace for the token just replaced and `TOKEN_REUSED`.
-- Sessions end on `POST /api/auth/logout`, on a password change (every session except the one that made the change), on an admin reset, when the user is removed from the tenant, and when switching tenants (the previous one). Access tokens are not checked against the session and expire on their own.
+- Sessions end on `POST /api/auth/logout`, on a password change (every session except the one that made the change), on an admin reset, when the user is removed from the tenant or gets a new role or branches, when an admin closes them (§5.6bis) or the user does (§4.3), when switching tenants (the previous one), and at their maximum age. **Every access token is checked against its session** (S9.4, cached 5 seconds): once it ends, the token answers 401 `SESSION_ENDED`, in core and in faclab-invoicing.
 - The access token also carries `role` and `perms` (the membership's role and its permission strings) so other services, such as faclab-invoicing, authorize the same way as this API, and `name` (the user's full name) when one is set.
 - When the membership is limited to some branches (§5.4ter), the access token carries their ids in `bids`; without the claim the user may enter every branch of the tenant. A request names its branch in the `X-Branch-Id` header: any authenticated route rejects one the user can't enter (403 `BRANCH_ACCESS_DENIED`) or that is not an id (422 `INVALID_BRANCH_HEADER`), and branch operations need it (400 `BRANCH_REQUIRED`; today `GET /api/pos/terminals`, and shifts, sales and cash from S2.6).
 
@@ -452,8 +462,12 @@ Since there is no email-based self-service reset yet, the procedure for a user w
 | `INVALID_TOKEN` | 401 | Bad signature, wrong typ (sent refresh where access needed), malformed; on refresh, no cookie or the session ended. The message is always the generic "invalid token" | Force re-login |
 | `TOKEN_REUSED` | 401 | An already used refresh token was presented; the session was revoked | Force re-login |
 | `TENANT_REQUIRED` | 401 | Access token without tenant (issued before tenants existed) | Force re-login |
+| `AUTHENTICATION_REQUIRED` | 401 | No `Authorization` header on a protected route (S9.4; before, 403 `PERMISSION_DENIED`) | Force login |
+| `SESSION_ENDED` | 401 | The access token's session was closed (logout elsewhere, removed, new role, branches or password, closed by an admin) or reached its maximum age (S9.4) | Force re-login and say the session ended; a refresh won't help |
+| `AUTH_UNAVAILABLE` | 503 | The token's session couldn't be read | Retry; don't sign out |
+| `WEAK_PASSWORD` | 422 | A new password breaks the policy; `reason`: `too_short`, `too_long`, `common`, `context` | Show the reason's message on the password field |
 | `LOGIN_LOCKED` | 429 | Too many failed logins for the username or the client IP | Show the lockout message; let the user retry later |
-| `PERMISSION_DENIED` | 403 | No auth header OR user lacks required permission | No header → force login; lacks perm → show "no access" view |
+| `PERMISSION_DENIED` | 403 | User lacks required permission | Show "no access" view |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | User has `mustChangePassword=true` and is calling a permission-gated route | Redirect to change-password screen; only `/me` and `/change-password` are reachable |
 | `NO_ACTIVE_TENANT` | 403 | Login with right credentials but no active membership in an active tenant | Show "sin acceso a ninguna empresa" |
 | `TENANT_ACCESS_DENIED` | 403 | `select-tenant` with a tenant the user can't enter | Refresh the tenant list (`/me` or log in again) |
@@ -475,7 +489,7 @@ Since there is no email-based self-service reset yet, the procedure for a user w
 ### 8.1 Storage
 
 - **Access token**: in memory only (lost on reload).
-- **Refresh token**: the HttpOnly `faclab_refresh` cookie; scripts can't read it.
+- **Refresh token**: the HttpOnly `__Secure-faclab_refresh` cookie; scripts can't read it.
 - **Nothing secret in `localStorage` or `sessionStorage`.** A non-secret flag (e.g. `fc.hasSession`) may remember that a session exists, so the app only calls `/refresh` on load when there is one.
 - On load, without an access token in memory: `POST /api/auth/refresh` (with credentials) → new access token → `GET /api/auth/me`.
 - Several tabs: share new access tokens and logouts between tabs (e.g. `BroadcastChannel`) so each tab doesn't refresh on its own; the 30 s grace (§3.2) covers tabs that still refresh at the same moment.

@@ -132,6 +132,44 @@ class SqlAlchemyAuthSessionRepository(
         self.session.flush()
         return result.rowcount
 
+    def revoke_beyond(
+        self, user_id: int, tenant_id: UUID, *, keep: int, now: datetime
+    ) -> int:
+        newest = (
+            select(AuthSessionModel.id)
+            .where(*_active_of(user_id, now))
+            .where(AuthSessionModel.tenant_id == tenant_id)
+            .order_by(AuthSessionModel.created_at.desc(), AuthSessionModel.id.desc())
+            .limit(keep)
+        )
+        result = self.session.execute(
+            update(AuthSessionModel)
+            .where(*_active_of(user_id, now))
+            .where(AuthSessionModel.tenant_id == tenant_id)
+            .where(AuthSessionModel.id.not_in(newest.scalar_subquery()))
+            .values(revoked_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        self.session.flush()
+        return result.rowcount
+
+    def active_for_user(self, user_id: int, now: datetime) -> list[AuthSession]:
+        models = self.session.scalars(
+            select(AuthSessionModel)
+            .where(*_active_of(user_id, now))
+            .order_by(AuthSessionModel.created_at.desc(), AuthSessionModel.id.desc())
+        )
+        return [self.mapper.to_entity(model) for model in models]
+
+
+def _active_of(user_id: int, now: datetime):
+    """The user's sessions not revoked nor expired"""
+    return (
+        AuthSessionModel.user_id == user_id,
+        AuthSessionModel.revoked_at.is_(None),
+        AuthSessionModel.expires_at > now,
+    )
+
 
 @injectable(lifetime="scoped", as_type=LoginFailureRepository)
 class SqlAlchemyLoginFailureRepository(LoginFailureRepository):

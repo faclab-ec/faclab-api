@@ -4,7 +4,12 @@ from typing import NoReturn
 
 from wireup import injectable
 
-from src.auth.app.commands.sessions import OpenedSession, branch_limit, open_session
+from src.auth.app.commands.sessions import (
+    OpenedSession,
+    SessionDevice,
+    branch_limit,
+    open_session,
+)
 from src.auth.app.repositories import (
     AuthSessionRepository,
     LoginFailureRepository,
@@ -12,7 +17,7 @@ from src.auth.app.repositories import (
 )
 from src.auth.app.services.password_hasher import PasswordHasher
 from src.auth.app.services.token_service import SelectionToken, TokenService
-from src.auth.domain.entities import LoginFailure, LoginLockoutPolicy
+from src.auth.domain.entities import LoginFailure, LoginLockoutPolicy, SessionPolicy
 from src.auth.domain.events import UserLoggedIn
 from src.auth.domain.exceptions import (
     LoginFailedError,
@@ -30,6 +35,7 @@ class LoginCommand(Command):
     username: str = ""
     password: str = ""
     ip_address: str | None = None
+    user_agent: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +80,7 @@ class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
         failure_repo: LoginFailureRepository,
         memberships: MembershipRepository,
         lockout: LoginLockoutPolicy,
+        sessions: SessionPolicy,
         hasher: PasswordHasher,
         token_service: TokenService,
         event_publisher: EventPublisher,
@@ -83,6 +90,7 @@ class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
         self.failure_repo = failure_repo
         self.memberships = memberships
         self.lockout = lockout
+        self.sessions = sessions
         self.hasher = hasher
         self.token_service = token_service
         self.event_publisher = event_publisher
@@ -101,9 +109,14 @@ class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
         if user is None:
             self.hasher.verify_dummy(command.password)
             self._fail(command, now)
-        valid = self.hasher.verify(command.password, user.password_hash)
+        valid, new_hash = self.hasher.verify_and_update(
+            command.password, user.password_hash
+        )
         if not valid or not user.is_active:
             self._fail(command, now)
+        if new_hash is not None:
+            # A hash of an older scheme, replaced now that the password is known
+            user.password_hash = new_hash
 
         # Right password, so it's not a failure; but there's nowhere to go
         accesses = self.memberships.active_accesses(user.require_id())
@@ -131,11 +144,15 @@ class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
             session=open_session(
                 self.session_repo,
                 self.token_service,
+                self.sessions,
                 user,
                 access.membership,
                 access.tenant,
                 now,
                 branch_ids=branch_limit(self.memberships, access.membership),
+                device=SessionDevice(
+                    user_agent=command.user_agent, ip_address=command.ip_address
+                ),
             )
         )
 

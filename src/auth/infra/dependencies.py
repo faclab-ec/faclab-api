@@ -2,6 +2,8 @@ from fastapi import Depends, Header, Request
 
 from src.auth.domain.entities import AuthenticatedUser
 from src.auth.domain.exceptions import (
+    AuthenticationRequiredError,
+    AuthUnavailableError,
     BranchAccessDeniedError,
     BranchRequiredError,
     InsufficientScopeError,
@@ -11,6 +13,7 @@ from src.auth.domain.exceptions import (
     PasswordChangeRequiredError,
     PermissionDeniedError,
     PlatformNotAllowedError,
+    SessionEndedError,
     TenantRequiredError,
     TokenExpiredError,
 )
@@ -51,14 +54,15 @@ def get_principal(request: Request) -> Principal:
         raise InvalidTokenError("invalid access token")
     if reason == "tenant_required":
         raise TenantRequiredError()
-    raise PermissionDeniedError("authentication required")
+    _raise_session_error(reason)
+    raise AuthenticationRequiredError()
 
 
 def get_platform_principal(request: Request) -> PlatformPrincipal:
     """The platform operator of the request (S8.5). A company's token, an
-    integration's or none answer like any other route (`PERMISSION_DENIED`,
-    401). That the operator is still active is checked by `require_platform`
-    (`src/platform_console`)."""
+    integration's answer `PERMISSION_DENIED` (403), none
+    `AUTHENTICATION_REQUIRED` (401). That the operator is still active is
+    checked by `require_platform` (`src/platform_console`)."""
     operator = getattr(request.state, "platform_operator", None)
     if operator is not None:
         return operator
@@ -67,7 +71,24 @@ def get_platform_principal(request: Request) -> PlatformPrincipal:
         raise TokenExpiredError("access token expired")
     if reason == "invalid_token":
         raise InvalidTokenError("invalid access token")
-    raise PermissionDeniedError("platform authentication required")
+    if reason is not None or _has_principal(request):
+        raise PermissionDeniedError("platform authentication required")
+    raise AuthenticationRequiredError()
+
+
+def _has_principal(request: Request) -> bool:
+    return (
+        getattr(request.state, "current_user", None) is not None
+        or getattr(request.state, "integration", None) is not None
+    )
+
+
+def _raise_session_error(reason: str | None) -> None:
+    """The token's session ended or couldn't be checked (S9.4)"""
+    if reason == "session_ended":
+        raise SessionEndedError()
+    if reason == "auth_unavailable":
+        raise AuthUnavailableError()
 
 
 def get_current_user(request: Request) -> AuthenticatedUser:

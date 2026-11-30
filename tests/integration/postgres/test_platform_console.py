@@ -195,7 +195,8 @@ def test_a_platform_token_is_refused_on_the_companies_api(client, operator):
 
 def test_a_company_token_is_refused_on_the_console(client, admin):
     assert client.get(TENANTS, headers=admin).status_code == 403
-    assert client.get(TENANTS).status_code == 403
+    # Without a token: 401 (S9.4)
+    assert client.get(TENANTS).status_code == 401
 
 
 def test_a_disabled_console_answers_503(client, operator, monkeypatch):

@@ -71,6 +71,8 @@ class AuditAction(StrEnum):
     USER_ACTIVATED = "user.activated"
     USER_DEACTIVATED = "user.deactivated"
     USER_PASSWORD_RESET = "user.password_reset"
+    # An admin closed every session of the user in the tenant (S9.4)
+    USER_SESSIONS_REVOKED = "user.sessions_revoked"
     BRANCH_CREATED = "branch.created"
     BRANCH_UPDATED = "branch.updated"
     BRANCH_DELETED = "branch.deleted"
