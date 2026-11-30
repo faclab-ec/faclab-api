@@ -6,13 +6,13 @@ from wireup import injectable
 from src.auth.app.commands.members import member_dict
 from src.auth.app.repositories import UserRepository
 from src.auth.app.services.password_hasher import PasswordHasher
+from src.auth.app.services.password_policy import PasswordPolicy
 from src.auth.domain.entities import Role, User
 from src.auth.domain.events import UserCreated
 from src.auth.domain.exceptions import (
     EmailAlreadyExistsError,
     UsernameAlreadyExistsError,
 )
-from src.auth.domain.value_objects import PlainPassword
 from src.shared.app.audit import AuditAction, AuditTrail
 from src.shared.app.commands import Command, CommandHandler
 from src.shared.app.events import EventPublisher
@@ -49,17 +49,25 @@ class CreateUserCommandHandler(CommandHandler[CreateUserCommand, dict]):
         event_publisher: EventPublisher,
         limits: PlanLimits,
         audit: AuditTrail,
+        passwords: PasswordPolicy,
     ):
         self.repo = repo
         self.memberships = memberships
         self.hasher = hasher
+        self.passwords = passwords
         self.event_publisher = event_publisher
         self.limits = limits
         self.audit = audit
 
     def _handle(self, command: CreateUserCommand) -> dict:
         Email(command.email)
-        PlainPassword(command.password)
+        self.passwords.ensure(
+            command.password,
+            tenant_id=command.tenant_id,
+            username=command.username,
+            email=command.email,
+            full_name=command.full_name,
+        )
         if command.is_active:
             self.limits.ensure_room(PlanResource.USERS)
 

@@ -23,8 +23,9 @@ def api(client, admin) -> Api:
 def test_request_without_token_is_rejected(client):
     response = client.get("/api/admin/warehouses")
 
-    assert response.status_code == 403
-    assert response.json()["errors"][0]["code"] == "PERMISSION_DENIED"
+    # 401, not 403: nobody identified themselves (S9.4)
+    assert response.status_code == 401
+    assert response.json()["errors"][0]["code"] == "AUTHENTICATION_REQUIRED"
 
 
 def test_role_without_permission_is_rejected(client, auth_headers):

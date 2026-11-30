@@ -7,9 +7,11 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from src.auth.app.services.integration_access import IntegrationAccess
+from src.auth.app.services.session_access import SessionAccess
 from src.auth.app.services.token_service import (
     ClientTokenClaims,
     PlatformTokenClaims,
+    TokenClaims,
     TokenService,
 )
 from src.auth.domain.entities import AuthenticatedUser, Role
@@ -50,6 +52,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
     It never rejects: an invalid token only records why in
     `request.state.auth_error`, and the route's dependencies answer 401/403.
 
+    A user's token is checked against its session (`sid`, S9.4) through
+    `SessionAccess`, cached a few seconds: a session that was closed or
+    reached its maximum age makes it `SESSION_ENDED`; one that can't be read,
+    `AUTH_UNAVAILABLE` (fails closed). Without `sessions` (the rollback switch
+    AUTH_SESSION_CHECK_ENABLED) a token is good until it expires.
+
     An integration's token is checked against the client's current state
     (`IntegrationAccess`, cached for at most a minute): a revoked client or
     secret makes it invalid, and its scopes and branches are narrowed to the
@@ -67,10 +75,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
         app,
         token_service: TokenService,
         integrations: IntegrationAccess | None = None,
+        sessions: SessionAccess | None = None,
     ):
         super().__init__(app)
         self._token_service = token_service
         self._integrations = integrations
+        self._sessions = sessions
 
     async def dispatch(self, request, call_next):
         request.state.current_user = None
@@ -128,6 +138,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 return integration
             if claims.role is None or claims.tid is None:
                 raise InvalidTokenError("invalid token")
+            reason = await self._session_refusal(claims)
+            if reason is not None:
+                request.state.auth_error = reason
+                return None
             role = Role(claims.role)
             user = AuthenticatedUser(
                 id=claims.sub,
@@ -149,6 +163,25 @@ class AuthMiddleware(BaseHTTPMiddleware):
         except (InvalidTokenError, ValueError):
             # ValueError: a signed token with a role that doesn't exist
             request.state.auth_error = "invalid_token"
+        return None
+
+    async def _session_refusal(self, claims: TokenClaims) -> str | None:
+        """Why the token's session no longer gives access, if it doesn't"""
+        if self._sessions is None:
+            return None
+        if claims.sid is None:
+            # Every session token carries it since sessions exist
+            raise InvalidTokenError("invalid token")
+        is_open = self._sessions.cached(claims)
+        if is_open is None:
+            try:
+                is_open = await run_in_threadpool(self._sessions.is_open, claims)
+            except Exception:
+                logger.exception("session_check_failed")
+                return "auth_unavailable"
+        if not is_open:
+            logger.info("session_token_rejected", reason="session ended")
+            return "session_ended"
         return None
 
     async def _integration(

@@ -10,7 +10,7 @@ from src.auth.app.commands.refresh_token import (
     RefreshTokenCommandHandler,
 )
 from src.auth.app.services.token_service import TokenClaims, TokenPair
-from src.auth.domain.entities import AuthSession, Role, User
+from src.auth.domain.entities import AuthSession, Role, SessionPolicy, User
 from src.auth.domain.exceptions import (
     InvalidTokenError,
     TokenExpiredError,
@@ -65,7 +65,14 @@ def _claims(sid: int | None = 7, jti: str | None = "current") -> TokenClaims:
     )
 
 
-def _handler(user=None, session=None, claims=None, access=ACCESS, branch_ids=()):
+def _handler(
+    user=None,
+    session=None,
+    claims=None,
+    access=ACCESS,
+    branch_ids=(),
+    policy=SessionPolicy(),
+):
     repo = MagicMock()
     repo.get_by_id.return_value = user
     session_repo = MagicMock()
@@ -81,13 +88,16 @@ def _handler(user=None, session=None, claims=None, access=ACCESS, branch_ids=())
     token_service.issue_pair.return_value = TokenPair(
         access_token="a2", refresh_token="r2", expires_in=900
     )
-    handler = RefreshTokenCommandHandler(repo, session_repo, memberships, token_service)
+    handler = RefreshTokenCommandHandler(
+        repo, session_repo, memberships, token_service, policy
+    )
     return handler, repo, session_repo, token_service
 
 
 def test_refresh_rotates_the_token_and_extends_the_session():
     session = _session(expires_at=datetime.now() + timedelta(hours=1))
-    handler, _, session_repo, token_service = _handler(_user(), session)
+    policy = SessionPolicy(max_age=timedelta(days=30))
+    handler, _, session_repo, token_service = _handler(_user(), session, policy=policy)
 
     result = handler.handle(RefreshTokenCommand(refresh_token="old"))
 
@@ -274,4 +284,32 @@ def test_logout_revokes_the_session():
 def test_logout_with_nothing_to_close_does_not_fail(kwargs):
     session_repo = _logout(**kwargs)
 
+    session_repo.update.assert_not_called()
+
+
+def test_a_refresh_never_extends_the_session_past_its_maximum_age():
+    opened = datetime.now() - timedelta(hours=11)
+    session = _session(
+        created_at=opened, expires_at=datetime.now() + timedelta(hours=1)
+    )
+    handler, _, _, _ = _handler(_user(), session)
+
+    result = handler.handle(RefreshTokenCommand(refresh_token="old"))
+
+    # 7 days of inactivity, but 12 hours from the login at most (S9.4)
+    assert session.expires_at == opened + timedelta(hours=12)
+    assert result.expires_at == session.expires_at
+
+
+def test_a_session_past_its_maximum_age_must_log_in_again():
+    session = _session(
+        created_at=datetime.now() - timedelta(hours=12, seconds=1),
+        # Refreshed a moment ago: inactivity alone would let it through
+        expires_at=datetime.now() + timedelta(days=6),
+    )
+    handler, _, session_repo, token_service = _handler(_user(), session)
+
+    with pytest.raises(InvalidTokenError):
+        handler.handle(RefreshTokenCommand(refresh_token="old"))
+    token_service.issue_pair.assert_not_called()
     session_repo.update.assert_not_called()

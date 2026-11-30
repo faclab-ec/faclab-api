@@ -5,12 +5,15 @@ import pytest
 
 from src.auth.domain.entities import AuthenticatedUser, Role
 from src.auth.domain.exceptions import (
+    AuthenticationRequiredError,
+    AuthUnavailableError,
     BranchAccessDeniedError,
     InsufficientScopeError,
     IntegrationNotAllowedError,
     InvalidTokenError,
     PasswordChangeRequiredError,
     PermissionDeniedError,
+    SessionEndedError,
     TenantRequiredError,
     TokenExpiredError,
 )
@@ -51,9 +54,22 @@ def test_get_optional_user_returns_user_when_present():
     assert get_optional_user(_request(current_user=user)) is user
 
 
-def test_get_current_user_raises_permission_denied_when_no_header():
-    with pytest.raises(PermissionDeniedError):
+def test_get_current_user_requires_authentication_when_no_header():
+    # 401, not 403: nobody identified themselves (S9.4, S-45)
+    with pytest.raises(AuthenticationRequiredError):
         get_current_user(_request(current_user=None, auth_error=None))
+
+
+@pytest.mark.parametrize(
+    ("reason", "error"),
+    [
+        ("session_ended", SessionEndedError),
+        ("auth_unavailable", AuthUnavailableError),
+    ],
+)
+def test_a_token_of_a_closed_or_unreadable_session_is_refused(reason, error):
+    with pytest.raises(error):
+        get_current_user(_request(current_user=None, auth_error=reason))
 
 
 def test_get_current_user_raises_token_expired():

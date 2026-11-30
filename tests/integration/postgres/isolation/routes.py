@@ -705,6 +705,7 @@ ROUTES: dict[str, Route] = {
     f"POST {ADMIN}/users/{{user_id}}/reset-password": Route(
         path=("user",), body=lambda ids: {"newPassword": "Reset-Pass-2026!"}
     ),
+    f"POST {ADMIN}/users/{{user_id}}/revoke-sessions": Route(path=("user",)),
     # Integration clients (S6.2)
     f"POST {ADMIN}/integrations": Route(
         body=lambda ids: {"name": f"{ids['marker']} ERP", "scopes": ["sales:read"]},
@@ -1036,6 +1037,14 @@ ROUTES: dict[str, Route] = {
         "test_organization.py)"
     ),
     "POST /api/auth/change-password": Route(exempt="the caller's own password"),
+    # The user's own sessions (S9.4): a user's, not a tenant's; another user's
+    # session answers NOT_FOUND (test_sessions.py)
+    "GET /api/auth/session": Route(exempt="the caller's own session"),
+    "GET /api/auth/sessions": Route(exempt="the caller's own sessions"),
+    "POST /api/auth/sessions/revoke-others": Route(exempt="the caller's own sessions"),
+    "POST /api/auth/sessions/{session_id}/revoke": Route(
+        exempt="only the caller's own sessions (test_sessions.py)"
+    ),
     "GET /health/live": Route(exempt="no data"),
     "GET /health/ready": Route(exempt="no data"),
     "GET /.well-known/jwks.json": Route(exempt="no data"),

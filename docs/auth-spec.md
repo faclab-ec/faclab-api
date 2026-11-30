@@ -15,10 +15,10 @@ Every session and every token belongs to one tenant: the `tid` claim. Role and p
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"ChangeMe123!"}'
+  -d '{"username":"admin","password":"<the admin's password>"}'
 ```
 
-A user with **one** active tenant gets the session right away (the refresh token comes in the `faclab_refresh` cookie, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, without `Secure` locally):
+A user with **one** active tenant gets the session right away (the refresh token comes in the `__Secure-faclab_refresh` cookie, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`; locally, without `AUTH_COOKIE_SECURE`, it is `faclab_refresh` without `Secure`, since browsers drop a `__Secure-` cookie that isn't):
 
 ```json
 {
@@ -65,9 +65,40 @@ Authorization: Bearer <accessToken>
 
 Access tokens expire after `JWT_ACCESS_TTL_SECONDS` seconds (default 900). Refresh via `POST /api/auth/refresh` with no body: the browser sends the cookie (`withCredentials` / `credentials: "include"`). The server revalidates the user (`is_active`), the session and its membership (still active, in an active tenant; the role may have changed) before reissuing.
 
-Each session (`auth_sessions`) belongs to a tenant (`tenant_id`); its id travels in the tokens as `sid` and the tenant as `tid`. `POST /api/auth/logout` revokes it and clears the cookie; a password change revokes the user's other sessions, an admin reset revokes all of them, and removing a user from a tenant revokes their sessions in that tenant. A revoked session can't be refreshed; access tokens are stateless and expire on their own. The last active admin of a tenant can't be deactivated or demoted (`LAST_ADMIN`, 409).
+Each session (`auth_sessions`) belongs to a tenant (`tenant_id`); its id travels in the tokens as `sid` and the tenant as `tid`. `POST /api/auth/logout` revokes it and clears the cookie; a password change revokes the user's other sessions, an admin reset revokes all of them, and removing a user from a tenant, changing their role or their branches revokes their sessions in that tenant (they log in again with the new role or branches; also an admin who changes their own). A revoked session can't be refreshed, and its access tokens stop working within seconds (S9.4, below). The last active admin of a tenant can't be deactivated or demoted (`LAST_ADMIN`, 409).
+
+A request without a token answers 401 `AUTHENTICATION_REQUIRED` (403 `PERMISSION_DENIED` before S9.4); `/api/v1` names it `INVALID_TOKEN`, the public catalog's code.
 
 An access token without `tid` (issued before tenants existed) is rejected with 401 `TENANT_REQUIRED`: the client logs in again.
+
+## Session lifetime and revocation (S9.4)
+
+Decided on 2026-11-30 (ASVS 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.1):
+
+| | Value | Setting | Why |
+|---|---|---|---|
+| Access token | 15 minutes | `JWT_ACCESS_TTL_SECONDS` | Short, but no longer the only limit: each request also checks its session |
+| Inactivity | 7 days without a refresh | `JWT_REFRESH_TTL_SECONDS` | faclab-web refreshes while a tab is open; a closed browser keeps the session only up to its maximum age |
+| Maximum age | **12 hours** from the login, for every role | `AUTH_SESSION_MAX_AGE_SECONDS` | A working day: a cashier's shift fits, an admin logs in once a day. No refresh extends it; the refresh cookie lasts what is left of it |
+| Concurrent sessions | **10** per user and tenant | `AUTH_MAX_SESSIONS_PER_USER` | A few devices per person; opening the 11th closes the oldest, without asking |
+| Revocation | within **5 seconds** | `AUTH_SESSION_STATUS_CACHE_SECONDS` (0 to 60) | Every access token is checked against its session |
+
+- **The access token is worth what its session is.** `AuthMiddleware` reads the session of each user's token (`sid`) through `CachedSessionAccess` (`src/auth/infra/session_access.py`, a short session of its own as faclab_app; `auth_sessions` has no row-level security), kept in memory `AUTH_SESSION_STATUS_CACHE_SECONDS` per process. A session that was revoked, expired or passed its maximum age answers 401 `SESSION_ENDED`; faclab-web signs out and tells the user. If the session can't be read the request answers 503 `AUTH_UNAVAILABLE` (fails closed) without signing anyone out. What is kept is the session's state, so the maximum age is checked against the clock on every request. `AUTH_SESSION_CHECK_ENABLED=false` skips the check (rollback switch): tokens are then good until they expire. Integration clients have their own state check (S6.2); platform operators' tokens (S8.5) have no session and last `PLATFORM_TOKEN_TTL_SECONDS`.
+- **faclab-invoicing** asks `GET /api/auth/session` (204 while the token's session is open, 401 `SESSION_ENDED` otherwise) with the token it received, and keeps the answer 5 seconds per session (`SESSION_CHECK_CACHE_SECONDS`). Deploy core before invoicing: without this route invoicing answers 503.
+- **The user's sessions** (ASVS 7.5.2): `GET /api/auth/sessions` lists the active ones in every tenant (tenant, opened, last refresh, end, browser and address of the login: `auth_sessions.user_agent` and `ip_address`, personal data deleted with the session); `POST /api/auth/sessions/{id}/revoke` and `POST /api/auth/sessions/revoke-others` close one or every other and ask for the password again (`INVALID_CREDENTIALS`, 401). Another user's session is `NOT_FOUND`. faclab-web: "Sesiones activas" in the user menu.
+- **An admin closes a user's sessions** in the tenant: `POST /api/admin/users/{id}/revoke-sessions` (`user:manage`, audited `user.sessions_revoked`; ASVS 7.4.5).
+
+## Passwords (S9.4)
+
+`PasswordPolicy` (`src/auth/app/services/password_policy.py`, rules in `src/auth/domain/passwords.py`) checks every password that is set: a new user (also the first admin of a provisioning and the seed), a change and an admin's reset. Existing passwords keep working until they change. A refused one answers 422 `WEAK_PASSWORD` with `reason`:
+
+| `reason` | Rule |
+|---|---|
+| `too_short` / `too_long` | 12 to 128 characters (ASVS 6.2.1, 6.2.9) |
+| `common` | It is, or its core without the digits and symbols around it is, in the list of common and breached passwords: SecLists' 100,000 most used of 10 million breached ones plus its Spanish lists (MIT; source and checksums in `src/auth/infra/data/README.md`) and a hand-kept list of Ecuador and the trade (`common-passwords-ec.txt`). Numbers read as letters count (`P4ssw0rd2026`). A local list: a password is never sent anywhere (ASVS 6.2.4, 6.2.12) |
+| `context` | It contains a word of its context (ASVS 6.1.2, 6.2.11): `faclab`, `ferreteria`, the username, the email's local part and the full name of the user, the legal and trade name of the tenant (each word of 4 letters or more) and its RUC and the cédula in it |
+
+Comparisons ignore accents and case. Hashes are bcrypt over an HMAC-SHA256 of the password (passlib's `bcrypt_sha256`), so every byte counts: plain bcrypt only reads 72 (ASVS 6.2.8). Hashes of plain bcrypt from before S9.4 still verify, never against a password over 72 bytes, and the right password replaces them at login.
 
 ## Session security
 
@@ -75,7 +106,8 @@ An access token without `tid` (issued before tenants existed) is rejected with 4
 - **Login lockout.** Failed logins are stored in `login_failures`. By default 5 failures for a username within 15 minutes, or 20 from one client IP, lock it for 15 minutes after the last failure: 429 `LOGIN_LOCKED`, even with the right password. Attempts while locked are not counted. Unknown usernames are checked against a dummy bcrypt hash, so response time doesn't reveal which usernames exist.
 - **Authors from the token.** Shifts, POS sales, cash movements, refunds, adjustments and transfers are signed with the authenticated user's `fullName`, or the username when it has none. Request bodies don't accept author fields.
 - **No internals in responses or logs.** JWT errors answer the generic "invalid token" and unexpected `ValueError`s "Invalid value" (the detail stays in the server log). Request validation errors are logged without the rejected `input`, and a structlog processor masks passwords, tokens, secrets, cookies and `Authorization` values.
-- **HTTP hardening.** Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`; bodies over `MAX_REQUEST_BODY_BYTES` (1 MiB) get 413 `REQUEST_TOO_LARGE`.
+- **HTTP hardening.** Every response carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`, and every `/api/` response `Cache-Control: no-store` unless the route sets its own (S9.4: tokens and people's data are never cached); bodies over `MAX_REQUEST_BODY_BYTES` (1 MiB) get 413 `REQUEST_TOO_LARGE`.
+- **The refresh cookie** is `__Secure-faclab_refresh` with `AUTH_COOKIE_SECURE` (S9.4, ASVS 3.3.1). Refresh and logout still read the name of before (`faclab_refresh`) and replace it, so sessions open at the deploy keep working until their maximum age.
 
 ## Token signing and JWKS (S6.1)
 
@@ -186,7 +218,7 @@ Tokens carry the membership's `role`; the API re-derives the permissions on ever
 
 `/api/admin/users` (permission `user:manage`) always works inside the caller's tenant (`tid`): it lists, creates and changes the members of that tenant, and a user of another tenant answers 404.
 
-- `role` and `isActive` are those of the membership. Deactivating removes the user from this tenant only (their other tenants don't change) and closes their sessions here.
+- `role` and `isActive` are those of the membership. Deactivating removes the user from this tenant only (their other tenants don't change) and closes their sessions here; so do a new role and new branches (S9.4), and `POST /api/admin/users/{id}/revoke-sessions` closes them without changing anything else.
 - Creating a user creates the global account and its membership. Usernames and emails are unique across the platform, so a name taken in another tenant answers `USERNAME_ALREADY_EXISTS`.
 - The password and the full name are the same in every tenant: `reset-password` and `profile` answer 409 `USER_IN_OTHER_TENANTS` when the user also has an active membership elsewhere, so the admin of one company can't take over the user's access to another.
 - The last active admin of a tenant can't be deactivated or demoted; another tenant's admins don't count.
@@ -277,5 +309,6 @@ The RUC must be a valid 13-digit one. The password goes in the environment, neve
 - `JWT_PRIVATE_KEY_FILE` (or `JWT_PRIVATE_KEY`) must hold the Ed25519 signing key; staging and production refuse to start without it, with an unreadable one or with the development key. faclab-invoicing needs `JWT_JWKS_URL` pointing at `/.well-known/jwks.json` (internal network), and no secret of the core.
 - Seed the first tenant and its admin: `AUTH_SEED_USERNAME=... AUTH_SEED_EMAIL=... AUTH_SEED_PASSWORD=... AUTH_SEED_TENANT_RUC=... AUTH_SEED_TENANT_NAME=... python -m src.auth.seed` (locally the tenant defaults to a made-up RUC); further tenants with `python -m src.tenancy.provision`.
 - Rotate the signing key with the two-key procedure in [Rotating the key](#rotating-the-key); removing the previous key early logs everyone out.
+- Leave `AUTH_SESSION_CHECK_ENABLED` on and `AUTH_COOKIE_SECURE` true; the first admin's `PROVISION_ADMIN_PASSWORD` (and `AUTH_SEED_PASSWORD`) must follow the password policy.
 - `INTEGRATION_ENVIRONMENT` is `production` in production (its default there) and `sandbox` in every other deployment, so integration credentials only work where they were created. `INTEGRATION_STATUS_CACHE_SECONDS` (at most 60) bounds how long a revoked integration client keeps working.
 - Rate limiting on `/api/auth/login` is NOT implemented — put it at the reverse proxy if exposed publicly.

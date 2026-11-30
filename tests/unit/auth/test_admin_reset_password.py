@@ -16,6 +16,7 @@ from src.shared.domain.exceptions import NotFoundError
 from src.tenancy.domain.entities import Membership
 from tests.audit import FakeAuditTrail
 from tests.operators import FakePlatformOperators
+from tests.passwords import password_policy
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
 
@@ -62,17 +63,18 @@ def test_admin_reset_password_sets_flag_and_rehashes():
         publisher,
         FakeAuditTrail(),
         FakePlatformOperators(),
+        password_policy(),
     )
     result = handler.handle(
         AdminResetPasswordCommand(
             tenant_id=TENANT,
             user_id=7,
-            new_password="TempPass123",
+            new_password="Temporal-Xk29-mQ",
             reset_by_user_id=1,
         )
     )
 
-    hasher.hash.assert_called_once_with("TempPass123")
+    hasher.hash.assert_called_once_with("Temporal-Xk29-mQ")
     updated = repo.update.call_args[0][0]
     assert updated.password_hash == "new_hash"
     assert updated.must_change_password is True
@@ -98,6 +100,7 @@ def test_admin_reset_password_of_a_user_outside_the_tenant_is_not_found():
         MagicMock(),
         FakeAuditTrail(),
         FakePlatformOperators(),
+        password_policy(),
     )
 
     with pytest.raises(NotFoundError):
@@ -105,7 +108,7 @@ def test_admin_reset_password_of_a_user_outside_the_tenant_is_not_found():
             AdminResetPasswordCommand(
                 tenant_id=TENANT,
                 user_id=999,
-                new_password="TempPass123",
+                new_password="Temporal-Xk29-mQ",
                 reset_by_user_id=1,
             )
         )
@@ -124,6 +127,7 @@ def test_the_password_of_a_user_who_also_works_elsewhere_cannot_be_reset():
         MagicMock(),
         FakeAuditTrail(),
         FakePlatformOperators(),
+        password_policy(),
     )
 
     with pytest.raises(UserInOtherTenantsError):
@@ -131,7 +135,7 @@ def test_the_password_of_a_user_who_also_works_elsewhere_cannot_be_reset():
             AdminResetPasswordCommand(
                 tenant_id=TENANT,
                 user_id=7,
-                new_password="TempPass123",
+                new_password="Temporal-Xk29-mQ",
                 reset_by_user_id=1,
             )
         )
@@ -155,6 +159,7 @@ def test_the_password_of_a_platform_operator_cannot_be_reset():
         MagicMock(),
         FakeAuditTrail(),
         FakePlatformOperators(7),
+        password_policy(),
     )
 
     with pytest.raises(UserIsPlatformOperatorError):
@@ -162,7 +167,7 @@ def test_the_password_of_a_platform_operator_cannot_be_reset():
             AdminResetPasswordCommand(
                 tenant_id=TENANT,
                 user_id=7,
-                new_password="TempPass123",
+                new_password="Temporal-Xk29-mQ",
                 reset_by_user_id=1,
             )
         )
@@ -183,6 +188,7 @@ def test_admin_reset_password_rejects_weak_password():
         MagicMock(),
         FakeAuditTrail(),
         FakePlatformOperators(),
+        password_policy(),
     )
 
     with pytest.raises(ValueError):
@@ -211,12 +217,14 @@ def test_change_password_clears_must_change_flag():
     hasher.verify.return_value = True
     hasher.hash.return_value = "brand_new"
 
-    handler = ChangePasswordCommandHandler(repo, MagicMock(), hasher, MagicMock())
+    handler = ChangePasswordCommandHandler(
+        repo, MagicMock(), hasher, MagicMock(), password_policy()
+    )
     handler.handle(
         ChangePasswordCommand(
             user_id=7,
-            current_password="TempPass123",
-            new_password="LongerPass456",
+            current_password="Temporal-Xk29-mQ",
+            new_password="Granos-de-Cafe-2026",
         )
     )
 

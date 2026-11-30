@@ -192,7 +192,7 @@ def _user(w: World, username: str = "nuevo") -> dict:
         {
             "username": username,
             "email": f"{username}@test.local",
-            "password": "Temporal-123",
+            "password": "Granos-de-Cafe-2026",
             "role": int(Role.CASHIER),
             "fullName": "Nuevo Usuario",
         },
@@ -674,7 +674,7 @@ def _user_created(w):
         {
             "username": "creado",
             "email": "creado@test.local",
-            "password": "Temporal-123",
+            "password": "Granos-de-Cafe-2026",
             "role": int(Role.CASHIER),
         },
     )["id"]
@@ -718,6 +718,12 @@ def _user_password_reset(w):
     user = _user(w)
     path = f"/api/admin/users/{user['id']}/reset-password"
     w.send(w.admin, "POST", path, {"newPassword": "Otra-Clave-456"})
+    return user["id"]
+
+
+def _user_sessions_revoked(w):
+    user = _user(w)
+    w.send(w.admin, "POST", f"/api/admin/users/{user['id']}/revoke-sessions")
     return user["id"]
 
 
@@ -919,6 +925,7 @@ SCENARIOS: dict[AuditAction, Callable[[World], int]] = {
     AuditAction.USER_ACTIVATED: _user_activated,
     AuditAction.USER_DEACTIVATED: _user_deactivated,
     AuditAction.USER_PASSWORD_RESET: _user_password_reset,
+    AuditAction.USER_SESSIONS_REVOKED: _user_sessions_revoked,
     AuditAction.BRANCH_CREATED: _branch_created,
     AuditAction.BRANCH_UPDATED: _branch_updated,
     AuditAction.BRANCH_DELETED: _branch_deleted,

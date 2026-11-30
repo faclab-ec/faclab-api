@@ -35,6 +35,13 @@ if os.environ.get("TEST_DATABASE_URL"):
     for target, source in _ROLE_URLS.items():
         if os.environ.get(source):
             os.environ[target] = os.environ[source]
+    # Every request reads its token's session (S9.4): a revocation shows at once
+    os.environ["AUTH_SESSION_STATUS_CACHE_SECONDS"] = "0"
+else:
+    # Without PostgreSQL there are no sessions to check: the tests sign tokens
+    # of made-up ones. The check is covered by its unit tests and the Postgres
+    # suite (test_sessions.py)
+    os.environ["AUTH_SESSION_CHECK_ENABLED"] = "false"
 
 _POSTGRES_TESTS = Path(__file__).parent / "integration" / "postgres"
 

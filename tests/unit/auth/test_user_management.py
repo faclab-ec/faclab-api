@@ -64,7 +64,7 @@ def _repos(user=None, membership=None, admins=1):
 def test_update_user_role_changes_the_membership():
     users, memberships = _repos(membership=_membership(role=Role.VIEWER))
 
-    handler = UpdateUserRoleCommandHandler(users, memberships, FakeAuditTrail())
+    handler = UpdateUserRoleCommandHandler(users, Mock(), memberships, FakeAuditTrail())
     result = handler.handle(
         UpdateUserRoleCommand(tenant_id=TENANT, user_id=1, role=Role.MANAGER.value)
     )
@@ -81,6 +81,7 @@ def test_update_user_role_changes_the_membership():
     [
         lambda users, memberships: UpdateUserRoleCommandHandler(
             users,
+            Mock(),
             memberships,
             FakeAuditTrail(),
         ).handle(UpdateUserRoleCommand(tenant_id=TENANT, user_id=999, role=1)),
@@ -107,10 +108,35 @@ def test_a_user_of_another_tenant_is_not_found(call):
     memberships.update.assert_not_called()
 
 
+def test_a_new_role_closes_the_users_sessions_in_the_tenant():
+    users, memberships = _repos(membership=_membership(role=Role.VIEWER))
+    sessions = Mock()
+
+    UpdateUserRoleCommandHandler(users, sessions, memberships, FakeAuditTrail()).handle(
+        UpdateUserRoleCommand(tenant_id=TENANT, user_id=1, role=Role.MANAGER.value)
+    )
+
+    # Its tokens carry the old role (S9.4)
+    sessions.revoke_all_for_user.assert_called_once()
+    assert sessions.revoke_all_for_user.call_args.args[0] == 1
+    assert sessions.revoke_all_for_user.call_args.kwargs == {"tenant_id": TENANT}
+
+
+def test_the_same_role_keeps_the_sessions():
+    users, memberships = _repos(membership=_membership(role=Role.MANAGER))
+    sessions = Mock()
+
+    UpdateUserRoleCommandHandler(users, sessions, memberships, FakeAuditTrail()).handle(
+        UpdateUserRoleCommand(tenant_id=TENANT, user_id=1, role=Role.MANAGER.value)
+    )
+
+    sessions.revoke_all_for_user.assert_not_called()
+
+
 def test_update_user_role_invalid_role():
     users, memberships = _repos(membership=_membership())
 
-    handler = UpdateUserRoleCommandHandler(users, memberships, FakeAuditTrail())
+    handler = UpdateUserRoleCommandHandler(users, Mock(), memberships, FakeAuditTrail())
 
     with pytest.raises(ValueError):
         handler.handle(UpdateUserRoleCommand(tenant_id=TENANT, user_id=1, role=99))
@@ -170,7 +196,9 @@ def test_last_active_admin_cannot_lose_the_admin_role():
     users, memberships = _repos(membership=_membership(role=Role.ADMIN), admins=1)
 
     with pytest.raises(LastAdminError):
-        UpdateUserRoleCommandHandler(users, memberships, FakeAuditTrail()).handle(
+        UpdateUserRoleCommandHandler(
+            users, Mock(), memberships, FakeAuditTrail()
+        ).handle(
             UpdateUserRoleCommand(tenant_id=TENANT, user_id=1, role=Role.MANAGER.value)
         )
     memberships.update.assert_not_called()

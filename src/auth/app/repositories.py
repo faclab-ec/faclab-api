@@ -53,6 +53,18 @@ class AuthSessionRepository(Repository[AuthSession]):
         return how many were revoked."""
         raise NotImplementedError
 
+    @abstractmethod
+    def revoke_beyond(
+        self, user_id: int, tenant_id: UUID, *, keep: int, now: datetime
+    ) -> int:
+        """Revoke the user's active sessions in the tenant except the `keep`
+        newest ones (S9.4); return how many were revoked."""
+
+    @abstractmethod
+    def active_for_user(self, user_id: int, now: datetime) -> list[AuthSession]:
+        """The user's sessions not revoked nor expired, in every tenant, the
+        newest first (S9.4)"""
+
 
 class LoginFailureRepository(ABC):
     """Failed logins, counted per username or per client IP"""

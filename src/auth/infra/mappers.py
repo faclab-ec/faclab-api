@@ -1,3 +1,5 @@
+from typing import Any
+
 from wireup import injectable
 
 from src.auth.domain.entities import AuthSession, LoginFailure, User
@@ -13,8 +15,16 @@ class UserMapper(Mapper[User, UserModel]):
 
 @injectable(lifetime="singleton")
 class AuthSessionMapper(Mapper[AuthSession, AuthSessionModel]):
+    """`created_at` is written when the session has it (`open_session` sets
+    it): its maximum age counts from it (S9.4)"""
+
     __entity__ = AuthSession
-    __exclude_fields__ = frozenset({"created_at"})
+
+    def to_dict(self, entity: AuthSession) -> dict[str, Any]:
+        values = super().to_dict(entity)
+        if values.get("created_at") is None:
+            values.pop("created_at", None)
+        return values
 
 
 @injectable(lifetime="singleton")

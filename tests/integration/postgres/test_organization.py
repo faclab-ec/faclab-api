@@ -17,7 +17,7 @@ from tests.integration.postgres.api import (
 )
 from tests.integration.postgres.tenants import OTHER_TENANT_RUC, ensure_tenant
 
-PASSWORD = "Cajera-Pass-2026!"
+PASSWORD = "Granos-de-Cafe-2026"
 
 
 @pytest.fixture

@@ -140,7 +140,7 @@ def test_a_user_beyond_the_plan_is_refused(admin_api, pg_engine, tenant):
         json={
             "username": "cajera",
             "email": "cajera@example.com",
-            "password": "Secret123!",
+            "password": "Granos-de-Cafe-2026",
             "role": Role.CASHIER.value,
         },
     )

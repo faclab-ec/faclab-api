@@ -4,9 +4,15 @@ from uuid import UUID
 
 from wireup import injectable
 
-from src.auth.app.commands.sessions import OpenedSession, branch_limit, open_session
+from src.auth.app.commands.sessions import (
+    OpenedSession,
+    SessionDevice,
+    branch_limit,
+    open_session,
+)
 from src.auth.app.repositories import AuthSessionRepository, UserRepository
 from src.auth.app.services.token_service import TokenService
+from src.auth.domain.entities import SessionPolicy
 from src.auth.domain.exceptions import InvalidTokenError, TenantAccessDeniedError
 from src.shared.app.commands import Command, CommandHandler
 from src.tenancy.app.repositories import MembershipRepository
@@ -18,6 +24,8 @@ class SelectTenantCommand(Command):
     # The selection token of the login, or the access token of the session
     # that switches to another tenant
     token: str = ""
+    ip_address: str | None = None
+    user_agent: str | None = None
 
 
 @injectable(lifetime="scoped")
@@ -36,11 +44,13 @@ class SelectTenantCommandHandler(CommandHandler[SelectTenantCommand, OpenedSessi
         session_repo: AuthSessionRepository,
         memberships: MembershipRepository,
         token_service: TokenService,
+        sessions: SessionPolicy,
     ):
         self.repo = repo
         self.session_repo = session_repo
         self.memberships = memberships
         self.token_service = token_service
+        self.sessions = sessions
 
     def _handle(self, command: SelectTenantCommand) -> OpenedSession:
         claims = self.token_service.decode_selection(command.token)
@@ -54,7 +64,7 @@ class SelectTenantCommandHandler(CommandHandler[SelectTenantCommand, OpenedSessi
             if (
                 current is None
                 or current.user_id != claims.sub
-                or not current.is_active(now)
+                or not self.sessions.is_active(current, now)
             ):
                 raise InvalidTokenError("session ended")
 
@@ -71,9 +81,13 @@ class SelectTenantCommandHandler(CommandHandler[SelectTenantCommand, OpenedSessi
         return open_session(
             self.session_repo,
             self.token_service,
+            self.sessions,
             user,
             access.membership,
             access.tenant,
             now,
             branch_ids=branch_limit(self.memberships, access.membership),
+            device=SessionDevice(
+                user_agent=command.user_agent, ip_address=command.ip_address
+            ),
         )

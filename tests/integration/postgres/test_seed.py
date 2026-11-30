@@ -22,7 +22,7 @@ def test_the_seed_gives_two_tenants_the_same_catalog(pg_engine, monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "local")
     monkeypatch.setenv("AUTH_SEED_USERNAME", SEED_USERNAME)
     monkeypatch.setenv("AUTH_SEED_EMAIL", "seed-admin@test.local")
-    monkeypatch.setenv("AUTH_SEED_PASSWORD", "Seed-Admin-2026!")
+    monkeypatch.setenv("AUTH_SEED_PASSWORD", "Granos-de-Cafe-2026")
 
     seed.main()
     # Idempotent tenants and admin; the business data is replaced

@@ -37,6 +37,36 @@ class InvalidTokenError(ApplicationError):
     error_code = "INVALID_TOKEN"
 
 
+class AuthenticationRequiredError(ApplicationError):
+    """A route that needs a principal got no token (S9.4: 401, it was 403)"""
+
+    error_code = "AUTHENTICATION_REQUIRED"
+
+    def __init__(self, message: str = "authentication required"):
+        super().__init__(message)
+
+
+class SessionEndedError(ApplicationError):
+    """The access token is signed and in time, but its session was closed
+    (logout, a user removed or with another role or branches, a new password)
+    or reached its maximum age (S9.4)"""
+
+    error_code = "SESSION_ENDED"
+
+    def __init__(self, message: str = "the session ended; log in again"):
+        super().__init__(message)
+
+
+class AuthUnavailableError(ApplicationError):
+    """The state of the token's session couldn't be read: the request is
+    refused (fails closed) without ending the session (S9.4)"""
+
+    error_code = "AUTH_UNAVAILABLE"
+
+    def __init__(self, message: str = "authentication is unavailable; try again"):
+        super().__init__(message)
+
+
 class TokenReusedError(ApplicationError):
     """A refresh token that was already rotated came back: it may be stolen, so
     the session is revoked. The revocation is committed with the error."""

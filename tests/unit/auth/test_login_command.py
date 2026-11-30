@@ -12,6 +12,7 @@ from src.auth.domain.entities import (
     LoginFailure,
     LoginLockoutPolicy,
     Role,
+    SessionPolicy,
     User,
 )
 from src.auth.domain.events import UserLoggedIn
@@ -97,7 +98,7 @@ def _handler(user=None, verify=True, failures=None, accesses=ONE_TENANT):
     repo.get_by_username.return_value = user
     repo.update.side_effect = lambda u: u
     hasher = MagicMock()
-    hasher.verify.return_value = verify
+    hasher.verify_and_update.return_value = (verify, None)
     session_repo = MagicMock()
     session_repo.create.side_effect = lambda session: AuthSession(
         id=42,
@@ -125,6 +126,7 @@ def _handler(user=None, verify=True, failures=None, accesses=ONE_TENANT):
         failures,
         memberships,
         POLICY,
+        SessionPolicy(),
         hasher,
         token_service,
         publisher,
@@ -163,7 +165,7 @@ def test_login_inactive_user_checks_the_password_and_fails():
     handler, *_, hasher, _ = _handler(user=_user(is_active=False))
     with pytest.raises(InvalidCredentialsError):
         handler.handle(LoginCommand(username="alice", password="pw"))
-    hasher.verify.assert_called_once_with("pw", "hashed")
+    hasher.verify_and_update.assert_called_once_with("pw", "hashed")
 
 
 def test_login_wrong_password_raises_invalid_credentials():
@@ -186,14 +188,28 @@ def test_a_failed_login_is_recorded_and_kept_when_the_request_fails():
     assert (failure.username, failure.ip_address) == ("alice", "1.2.3.4")
 
 
-def test_login_opens_a_session_that_lasts_as_long_as_the_refresh_token():
+def test_login_opens_a_session_that_lasts_its_maximum_age_at_most():
     handler, _, _, session_repo, token_service, *_ = _handler(user=_user())
 
-    handler.handle(LoginCommand(username="alice", password="pw"))
+    handler.handle(
+        LoginCommand(
+            username="alice",
+            password="pw",
+            ip_address="10.0.0.9",
+            user_agent="Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0",
+        )
+    )
 
     [session] = session_repo.create.call_args.args
     assert session.user_id == 1
-    assert (session.expires_at - datetime.now()).days == 6  # 7 days minus a moment
+    # 7 days of inactivity, but 12 hours from the login at most (S9.4)
+    assert session.expires_at == session.created_at + timedelta(hours=12)
+    assert session.ip_address == "10.0.0.9"
+    assert session.user_agent.startswith("Mozilla/5.0")
+    # The oldest sessions beyond the limit are closed
+    session_repo.revoke_beyond.assert_called_once_with(
+        1, ONE_TENANT[0].membership.tenant_id, keep=10, now=session.created_at
+    )
     assert session.refresh_jti
     user, membership, session_id, refresh_jti = token_service.issue_pair.call_args.args
     assert (user.id, session_id, refresh_jti) == (1, 42, session.refresh_jti)
@@ -289,7 +305,7 @@ def test_failures_lock_the_username_even_with_the_right_password():
         good.handle(LoginCommand(username="alice", password="pw"))
 
     assert exc.value.error_code == "LOGIN_LOCKED"
-    hasher.verify.assert_not_called()
+    hasher.verify_and_update.assert_not_called()
     assert len(failures.failures) == 3  # attempts while locked are not recorded
 
 
@@ -359,3 +375,13 @@ def test_a_successful_login_keeps_the_ip_failures():
     good.handle(LoginCommand(username="alice", password="pw", ip_address="9.9.9.9"))
 
     assert len(failures.failures) == 2
+
+
+def test_a_hash_of_an_older_scheme_is_replaced_at_login():
+    handler, repo, *_, hasher, _ = _handler(user=_user())
+    hasher.verify_and_update.return_value = (True, "$bcrypt-sha256$new")
+
+    handler.handle(LoginCommand(username="alice", password="pw"))
+
+    [user] = repo.update.call_args.args
+    assert user.password_hash == "$bcrypt-sha256$new"

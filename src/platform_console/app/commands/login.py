@@ -70,7 +70,9 @@ class PlatformLoginCommandHandler(
         if user is None:
             self.hasher.verify_dummy(command.password)
             self._fail(command, now)
-        valid = self.hasher.verify(command.password, user.password_hash)
+        valid, new_hash = self.hasher.verify_and_update(
+            command.password, user.password_hash
+        )
         operator = self.operators.get_by_user_id(user.require_id())
         if (
             not valid
@@ -87,6 +89,9 @@ class PlatformLoginCommandHandler(
             )
 
         self.failures.clear_for_username(command.username)
+        if new_hash is not None:
+            # A hash of an older scheme, replaced now that the password is known
+            user.password_hash = new_hash
         user.record_login(datetime.now(UTC))
         user = self.users.update(user)
         return PlatformLoginResult(

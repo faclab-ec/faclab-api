@@ -11,13 +11,15 @@ la sesión, igual que 10 de los medios y bajos baratos de cerrar. El resto qued�
 - **S9.4 (sesiones y contraseñas) y S9.5 (segundo factor)**, antes del piloto;
 - **S9.8 (cadena de suministro y secretos) y S9.9 (endurecimiento de facturación)**, después.
 
-| Severidad | Encontrados | Corregidos en S9.3 | Planificados | Aceptados |
-|---|---|---|---|---|
-| Crítica | 0 | — | — | — |
-| Alta | 7 | 7 | 0 | 0 |
-| Media | 17 | 6 | 11 | 0 |
-| Baja | 19 | 4 | 13 | 2 |
-| Informativa | 2 | — | — | 2 |
+| Severidad | Encontrados | Corregidos en S9.3 | Corregidos en S9.4 | Planificados | Aceptados |
+|---|---|---|---|---|---|
+| Crítica | 0 | — | — | — | — |
+| Alta | 7 | 7 | — | 0 | 0 |
+| Media | 17 | 6 | 4 | 7 | 0 |
+| Baja | 19 | 4 | 2 | 11 | 2 |
+| Informativa | 2 | — | — | — | 2 |
+
+**S9.4 (2026-11-30)** cerró los incumplimientos de nivel 1 de sesiones y contraseñas (ASVS 6.2.4, 6.2.8, 7.4.1): ver §3.1bis.
 
 Lo más grave:
 
@@ -39,7 +41,7 @@ Quedan en el CI de los cuatro repos:
 - Dependabot, escaneo de secretos con bloqueo en push y CodeQL, activados en GitHub.
 
 En ASVS nivel 2, de los 196 requisitos que aplican: 140 se cumplen, 40 en parte y 16 no. Los tres incumplimientos de nivel 1
-van en S9.4.
+iban en S9.4, que los cerró: después de S9.4 se cumplen 156, 34 en parte y 6 no ([ASVS.md](ASVS.md)).
 
 ## 2. Método, alcance y criterio
 
@@ -133,15 +135,24 @@ fallar.
 | S-16 | core, invoicing, web | CodeQL encontró: `Math.random()` en los ids de la firma XAdES, sesgo por módulo en las contraseñas temporales de web, y TLS 1.0 permitido en el receptor de pruebas de webhooks. | `ea287e9`, `f4b7cb8`, `cfccd05` |
 | S-17 | invoicing | vitest 1.6 (solo desarrollo) traía tinypool (crítico) y vite (alto). | vitest 5 con vite 8. `d21f474` |
 
+### 3.1bis Corregidos en S9.4 (sesiones y contraseñas)
+
+Rama `feat/s9-4-sesiones-y-contrasenas` en core, invoicing y web. Diseño en `docs/auth-spec.md`.
+
+| Id | Severidad | Repo | Hallazgo | Corrección |
+|---|---|---|---|---|
+| S-18 | Media | core, invoicing | El access token seguía valiendo hasta 15 min tras el logout, una baja o un cambio de rol o de sucursales (ASVS 7.4.1, 7.4.2). | Cada token de una persona se comprueba contra su sesión (`sid`), con 5 s de caché por proceso (`CachedSessionAccess`); una sesión cerrada responde 401 `SESSION_ENDED`. Cambiar el rol o las sucursales cierra las sesiones del usuario en la empresa, y el ADMIN puede cerrarlas (`revoke-sessions`, auditado). invoicing pregunta al core (`GET /api/auth/session`, 5 s por sesión) y falla cerrado (503) si no responde. Interruptores `AUTH_SESSION_CHECK_ENABLED` y `SESSION_CHECK_ENABLED`. |
+| S-19 | Media | core | La sesión no tenía vida máxima absoluta (7.3.2, 10.4.8). | `AUTH_SESSION_MAX_AGE_SECONDS` = 12 h desde el login para todos los roles; el refresh no la extiende más allá y la cookie dura lo que le queda. Hasta 10 sesiones por usuario y empresa (la más vieja se cierra). Decisión documentada (7.1.1, 7.1.2). |
+| S-20 | Media | core, web | Sin lista de contraseñas comunes ni filtradas; bcrypt truncaba a 72 bytes (6.2.4, 6.2.8, 6.2.12). | Política de contraseñas: de 12 a 128 caracteres, lista local de 96.790 comunes y filtradas (SecLists, MIT) más palabras de Ecuador, y palabras del contexto (Faclab, la empresa, su RUC, el usuario). `bcrypt_sha256` de passlib: cuenta cada byte; los hashes viejos se rehashean en el login y nunca comparan más de 72 bytes. 422 `WEAK_PASSWORD` con `reason`. |
+| S-22 | Media | core, invoicing | Las respuestas con tokens o datos personales no llevaban `Cache-Control: no-store` (14.3.2). | Toda respuesta bajo `/api/` lo lleva si la ruta no pone el suyo (core e invoicing). |
+| S-35 | Baja | core | Cookie de refresh sin prefijo `__Secure-` (3.3.1). | `__Secure-faclab_refresh` con `AUTH_COOKIE_SECURE`; refresh y logout leen también el nombre anterior y lo borran (transición). |
+| S-45 | Baja | core, invoicing | Sin token se respondía 403. | 401 `AUTHENTICATION_REQUIRED` (en `/api/v1`, `INVALID_TOKEN`, el código del catálogo público). |
+
 ### 3.2 Planificados
 
 | Id | Severidad | Repo | Hallazgo | Sesión |
 |---|---|---|---|---|
-| S-18 | Media | core, invoicing | El access token sigue valiendo hasta 15 min después del logout, de una baja o de un cambio de rol o de sucursales (ASVS 7.4.1, L1; 7.4.2). | S9.4 |
-| S-19 | Media | core | La sesión no tiene vida máxima absoluta: el refresh se extiende en cada uso (7.3.2, 10.4.8). | S9.4 |
-| S-20 | Media | core | Sin lista de contraseñas comunes ni filtradas (6.2.4, L1; 6.2.12); bcrypt trunca a 72 bytes (6.2.8, L1). | S9.4 |
 | S-21 | Media | core, web | Sin segundo factor para ADMIN ni para los operadores de plataforma (6.3.3). | S9.5 |
-| S-22 | Media | core, invoicing | Las respuestas con tokens o datos personales no llevan `Cache-Control: no-store` (14.3.2). | S9.4 |
 | S-23 | Media | infra | El Collector puede leer el `Env` de todos los contenedores por el socket proxy, y casi todos los secretos viajan como variables (13.3). | S9.8 |
 | S-24 | Media | infra, invoicing | Tráfico interno sin TLS: PostgreSQL, Kafka (sin SASL), el JWKS por HTTP y OTLP (12.3; G-49). Kafka es además la frontera de empresa de invoicing (`tenant_id` del mensaje). | S9.8 |
 | S-25 | Media | los cuatro | Imágenes sin firma ni verificación al desplegar, bases fijadas por tag, Python sin lock con hashes. | S9.8 |
@@ -149,11 +160,9 @@ fallar.
 | S-27 | Media | infra | Los logs de producción no salen a un sistema separado: la telemetría está apagada hasta D-1 (16.4.3). | S8.6 |
 | S-28 | Media | infra | Imágenes de terceros con avisos altos, solo en la red interna: socket proxy v0.5.0 (9 de Alpine) y Kafka (174 en 7.9.0; S9.3 lo sube a 7.9.11, que deja 5 en sus herramientas de Python). | S9.8 |
 | S-29 | Baja | invoicing | Sin cabeceras de seguridad propias; `/docs` registrado (el borde no lo expone); errores de Fastify como 500; `X-Request-ID` sin validar; algunos logs con `{ error }` que escapan al saneo. | S9.9 |
-| S-35 | Baja | core | Cookie de refresh sin prefijo `__Secure-` (3.3.1). | S9.4 |
 | S-39 | Baja | invoicing | Un solo rol de base, dueño, para migraciones y ejecución. | S9.9 |
 | S-40 | Baja | infra | Los dumps previos a cada despliegue quedan sin cifrar en el host (root, 0600). | S9.8 |
 | S-41 | Baja | infra | Las tareas del compose no tienen `no-new-privileges`; el socket proxy no tiene `cap_drop`. | S9.8 |
-| S-45 | Baja | core, invoicing | Sin token se responde 403 y no 401. | S9.4 |
 | S-30 | Baja | core | Los CSV y XLSX exportados (reporte de errores de importación, exportación de datos) no neutralizan celdas que empiezan con `= + - @` (ASVS 1.2.10, L3). | Pendiente |
 | S-31 | Baja | core | Un `X-Branch-Id` de otra empresa se acepta en rutas sin sucursal y queda en `audit_log.branch_id` e `import_jobs.branch_id`, sin clave foránea. Integridad de la bitácora, no fuga: las rutas de sucursal responden 404. | Pendiente |
 | S-32 | Baja | core | El alta de usuarios dice si un username o un email ya existe en otra empresa (identidad global). | Pendiente |
@@ -248,7 +257,7 @@ El guion completo quedó fuera del repo; cada fila dice qué se mandó y qué re
 |---|---|
 | CAJERO lista usuarios / lee la bitácora / importa | 403 `PERMISSION_DENIED` |
 | GERENTE lista usuarios, se sube a ADMIN, crea una integración | 403 `PERMISSION_DENIED` |
-| Sin token | 403 `PERMISSION_DENIED` (S-45) |
+| Sin token | 401 `AUTHENTICATION_REQUIRED` (403 hasta S9.4, S-45) |
 | Token con la firma cambiada | 401 `INVALID_TOKEN` |
 | Token con rol y permisos agregados (firma original) | 401 `INVALID_TOKEN` |
 | Token `alg=none` | 401 `INVALID_TOKEN` |

@@ -10,10 +10,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from src.auth.infra.cookies import REFRESH_COOKIE
+from src.auth.infra.cookies import refresh_cookie_name
 from src.auth.infra.session_purge import purge_finished
 from src.shared.infra.database import worker_session_maker
 from tests.integration.postgres.api import Api
+
+# The refresh cookie's name in this configuration (no HTTPS: no prefix)
+REFRESH_COOKIE = refresh_cookie_name()
 
 PASSWORD = "secret-pass-1"
 

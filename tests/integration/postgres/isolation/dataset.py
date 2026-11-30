@@ -281,7 +281,7 @@ def build_tenant(api: Api, marker: str, seed: int, tenant_id: UUID) -> Ids:
         {
             "username": f"{m.lower()}-viewer",
             "email": f"{m.lower()}-viewer@test.local",
-            "password": "Viewer-Pass-2026!",
+            "password": "Granos-de-Cafe-2026",
             "fullName": f"{m} Viewer",
             "role": 4,
         },

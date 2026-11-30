@@ -63,10 +63,11 @@ class AuthSession(Entity):
     """Sesión abierta con un login.
 
     Pertenece a una empresa (`tenant_id`): sus tokens llevan esa empresa
-    (`tid`) y su id (`sid`). El refresh solo funciona mientras la
-    sesión esté activa, así que revocarla (logout, cambio de contraseña,
-    desactivar al usuario) cierra la sesión aunque el refresh token no haya
-    vencido. Cada refresh extiende su vencimiento.
+    (`tid`) y su id (`sid`). El refresh y los access tokens (S9.4) solo
+    sirven mientras la sesión esté activa, así que revocarla (logout, cambio
+    de contraseña, de rol o de sucursales, desactivar al usuario) la cierra
+    en segundos aunque sus tokens no hayan vencido. Cada refresh extiende su
+    vencimiento, nunca más allá de su vida máxima (`SessionPolicy`).
 
     El refresh token rota: solo el que lleva `refresh_jti` es válido. El
     inmediatamente anterior se acepta durante una gracia corta después de
@@ -83,9 +84,20 @@ class AuthSession(Entity):
     refresh_jti: str | None = None
     previous_refresh_jti: str | None = None
     refreshed_at: datetime | None = None
+    # Desde dónde se abrió, para que el usuario reconozca sus sesiones (S9.4)
+    user_agent: str | None = None
+    ip_address: str | None = None
 
-    def is_active(self, now: datetime) -> bool:
-        return self.revoked_at is None and self.expires_at > now
+    def is_active(self, now: datetime, max_age: timedelta | None = None) -> bool:
+        """Sin revocar, sin vencer y, con `max_age`, dentro de su vida máxima
+        contada desde que se abrió"""
+        if self.revoked_at is not None or self.expires_at <= now:
+            return False
+        return (
+            max_age is None
+            or self.created_at is None
+            or (self.created_at + max_age > now)
+        )
 
     def revoke(self, now: datetime) -> None:
         if self.revoked_at is None:
@@ -107,6 +119,28 @@ class AuthSession(Entity):
             and self.refreshed_at is not None
             and now - self.refreshed_at <= grace
         )
+
+
+@dataclass(frozen=True)
+class SessionPolicy:
+    """Cuánto vive una sesión y cuántas puede tener abiertas un usuario
+    (S9.4, docs/auth-spec.md).
+
+    `refresh_ttl` es la inactividad: sin un refresh en ese tiempo la sesión
+    vence. `max_age` es su vida absoluta desde el login: ningún refresh la
+    extiende más allá. Un usuario tiene a lo sumo `max_per_user` sesiones
+    activas en cada empresa; abrir otra cierra la más antigua."""
+
+    refresh_ttl: timedelta = timedelta(days=7)
+    max_age: timedelta = timedelta(hours=12)
+    max_per_user: int = 10
+
+    def expiry(self, created_at: datetime, now: datetime) -> datetime:
+        """Hasta cuándo vale la sesión si se usa ahora"""
+        return min(now + self.refresh_ttl, created_at + self.max_age)
+
+    def is_active(self, session: AuthSession, now: datetime) -> bool:
+        return session.is_active(now, self.max_age)
 
 
 @dataclass

@@ -7,9 +7,9 @@ from wireup import injectable
 from src.auth.app.commands.members import get_user, lock_membership, member_dict
 from src.auth.app.repositories import AuthSessionRepository, UserRepository
 from src.auth.app.services.password_hasher import PasswordHasher
+from src.auth.app.services.password_policy import PasswordPolicy
 from src.auth.domain.events import UserPasswordReset
 from src.auth.domain.exceptions import UserInOtherTenantsError
-from src.auth.domain.value_objects import PlainPassword
 from src.shared.app.audit import AuditAction, AuditTrail
 from src.shared.app.commands import Command, CommandHandler
 from src.shared.app.events import EventPublisher
@@ -42,6 +42,7 @@ class AdminResetPasswordCommandHandler(CommandHandler[AdminResetPasswordCommand,
         event_publisher: EventPublisher,
         audit: AuditTrail,
         operators: PlatformOperators,
+        passwords: PasswordPolicy,
     ):
         self.repo = repo
         self.session_repo = session_repo
@@ -50,6 +51,7 @@ class AdminResetPasswordCommandHandler(CommandHandler[AdminResetPasswordCommand,
         self.event_publisher = event_publisher
         self.audit = audit
         self.operators = operators
+        self.passwords = passwords
 
     def _handle(self, command: AdminResetPasswordCommand) -> dict:
         membership = lock_membership(
@@ -61,7 +63,13 @@ class AdminResetPasswordCommandHandler(CommandHandler[AdminResetPasswordCommand,
         self.operators.ensure_not_operator(command.user_id)
         user = get_user(self.repo, command.user_id)
 
-        PlainPassword(command.new_password)
+        self.passwords.ensure(
+            command.new_password,
+            tenant_id=command.tenant_id,
+            username=user.username,
+            email=user.email,
+            full_name=user.full_name,
+        )
 
         new_hash = self.hasher.hash(command.new_password)
         user.reset_password(new_hash)

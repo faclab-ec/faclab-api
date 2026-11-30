@@ -51,6 +51,10 @@ class AuthSessionModel(Base):
     refresh_jti: Mapped[str | None] = mapped_column(String(64), nullable=True)
     previous_refresh_jti: Mapped[str | None] = mapped_column(String(64), nullable=True)
     refreshed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Where it was opened from, shown in the user's sessions (S9.4); personal
+    # data, deleted with the session (purge, offboarding)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
 
 
 class LoginFailureModel(Base):

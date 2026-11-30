@@ -17,7 +17,13 @@ class ChangePasswordRequest(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     current_password: str = Field(..., min_length=1, max_length=128)
-    new_password: str = Field(..., min_length=8, max_length=128)
+    # The length is the policy's to check, so it answers WEAK_PASSWORD
+    new_password: str = Field(
+        ...,
+        min_length=1,
+        max_length=1024,
+        description="Checked by the password policy (S9.4): `WEAK_PASSWORD` with its `reason`",
+    )
 
 
 class SelectTenantRequest(BaseModel):
@@ -45,8 +51,8 @@ class TenantAccessResponse(TenantResponse):
 
 
 class TokenPairResponse(BaseModel):
-    """The refresh token is not here: it goes in the HttpOnly `faclab_refresh`
-    cookie."""
+    """The refresh token is not here: it goes in the HttpOnly
+    `__Secure-faclab_refresh` cookie (`faclab_refresh` without HTTPS)."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
@@ -67,6 +73,44 @@ class TenantSelectionResponse(BaseModel):
     )
     expires_in: int = Field(description="Selection token lifetime in seconds")
     tenants: list[TenantAccessResponse]
+
+
+class SessionResponse(BaseModel):
+    """One of the user's active sessions (S9.4)"""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    id: int
+    tenant_id: UUID = Field(description="The tenant the session belongs to")
+    tenant_name: str | None = Field(description="Its trade name, or legal name")
+    created_at: datetime = Field(description="When it was opened (the login)")
+    last_used_at: datetime = Field(
+        description="Its last refresh: while a tab is open, within 15 minutes"
+    )
+    expires_at: datetime = Field(
+        description="When it ends unless refreshed before; never past its maximum age"
+    )
+    user_agent: str | None = Field(description="The browser that opened it")
+    ip_address: str | None = Field(description="The address it was opened from")
+    current: bool = Field(description="Whether it is the session of this request")
+
+
+class RevokeSessionsRequest(BaseModel):
+    """Closing sessions asks for the password again (ASVS 7.5.2)"""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    password: str = Field(..., min_length=1, max_length=1024)
+
+
+class RevokedSessionsResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    revoked: int = Field(description="How many sessions were closed")
+
+
+class UserSessionsRevokedResponse(RevokedSessionsResponse):
+    user_id: int
 
 
 class BranchAccessResponse(BaseModel):
@@ -121,7 +165,12 @@ class CreateUserRequest(BaseModel):
 
     username: str = Field(..., min_length=1, max_length=64)
     email: str = Field(..., min_length=1, max_length=128)
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(
+        ...,
+        min_length=1,
+        max_length=1024,
+        description="Checked by the password policy (S9.4): `WEAK_PASSWORD` with its `reason`",
+    )
     full_name: str | None = Field(
         None,
         max_length=64,
@@ -198,11 +247,12 @@ class AdminResetPasswordRequest(BaseModel):
 
     new_password: str = Field(
         ...,
-        min_length=8,
-        max_length=128,
+        min_length=1,
+        max_length=1024,
         description=(
             "Temporary password communicated out-of-band to the user. "
-            "They will be forced to change it on their next action."
+            "They will be forced to change it on their next action. Checked "
+            "by the password policy (S9.4): `WEAK_PASSWORD` with its `reason`"
         ),
     )
 
