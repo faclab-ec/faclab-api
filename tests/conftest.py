@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 # Tests never export telemetry nor talk to Kafka.
 os.environ["OTEL_ENABLED"] = "false"
 os.environ["KAFKA_ENABLED"] = "false"
+# No role requires the second factor unless a test says so (S9.5), whatever
+# .env says
+os.environ["AUTH_TWO_FACTOR_REQUIRED_ROLES"] = ""
 
 # Postgres-backed tests run against TEST_DATABASE_URL, a superuser that creates
 # the database and looks at it from outside row-level security. The app, the

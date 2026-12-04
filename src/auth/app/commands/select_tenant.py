@@ -10,10 +10,19 @@ from src.auth.app.commands.sessions import (
     branch_limit,
     open_session,
 )
-from src.auth.app.repositories import AuthSessionRepository, UserRepository
+from src.auth.app.repositories import (
+    AuthSessionRepository,
+    TwoFactorRepository,
+    UserRepository,
+)
 from src.auth.app.services.token_service import TokenService
 from src.auth.domain.entities import SessionPolicy
-from src.auth.domain.exceptions import InvalidTokenError, TenantAccessDeniedError
+from src.auth.domain.exceptions import (
+    InvalidTokenError,
+    TenantAccessDeniedError,
+    TwoFactorRequiredError,
+)
+from src.auth.domain.two_factor import TwoFactorPolicy
 from src.shared.app.commands import Command, CommandHandler
 from src.tenancy.app.repositories import MembershipRepository
 
@@ -36,6 +45,10 @@ class SelectTenantCommandHandler(CommandHandler[SelectTenantCommand, OpenedSessi
     Con un access token, para cambiar de empresa: la sesión actual tiene que
     seguir activa (un logout no se deshace con un access token vigente) y se
     cierra, porque su cookie queda reemplazada por la de la nueva.
+
+    Si el rol del usuario en la empresa elegida exige el segundo factor y no
+    lo tiene activo, no entra (S9.5): la sesión actual sigue y lo activa desde
+    su cuenta.
     """
 
     def __init__(
@@ -45,12 +58,16 @@ class SelectTenantCommandHandler(CommandHandler[SelectTenantCommand, OpenedSessi
         memberships: MembershipRepository,
         token_service: TokenService,
         sessions: SessionPolicy,
+        two_factor_policy: TwoFactorPolicy,
+        two_factors: TwoFactorRepository,
     ):
         self.repo = repo
         self.session_repo = session_repo
         self.memberships = memberships
         self.token_service = token_service
         self.sessions = sessions
+        self.two_factor_policy = two_factor_policy
+        self.two_factors = two_factors
 
     def _handle(self, command: SelectTenantCommand) -> OpenedSession:
         claims = self.token_service.decode_selection(command.token)
@@ -74,6 +91,13 @@ class SelectTenantCommandHandler(CommandHandler[SelectTenantCommand, OpenedSessi
         access = self.memberships.active_access(user.require_id(), command.tenant_id)
         if access is None:
             raise TenantAccessDeniedError()
+        if self.two_factor_policy.required([access.membership.role]):
+            factor = self.two_factors.get(user.require_id())
+            if factor is None or not factor.is_enabled:
+                raise TwoFactorRequiredError(
+                    "your role in that tenant requires the second factor; turn it "
+                    "on from your account"
+                )
 
         if current is not None:
             current.revoke(now)

@@ -13,3 +13,7 @@ class RepositoryPlatformOperators(PlatformOperators):
 
     def is_operator(self, user_id: int) -> bool:
         return self.operators.get_by_user_id(user_id) is not None
+
+    def is_active_operator(self, user_id: int) -> bool:
+        operator = self.operators.get_by_user_id(user_id)
+        return operator is not None and operator.is_active

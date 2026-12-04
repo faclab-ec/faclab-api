@@ -706,6 +706,7 @@ ROUTES: dict[str, Route] = {
         path=("user",), body=lambda ids: {"newPassword": "Reset-Pass-2026!"}
     ),
     f"POST {ADMIN}/users/{{user_id}}/revoke-sessions": Route(path=("user",)),
+    f"POST {ADMIN}/users/{{user_id}}/reset-two-factor": Route(path=("user",)),
     # Integration clients (S6.2)
     f"POST {ADMIN}/integrations": Route(
         body=lambda ids: {"name": f"{ids['marker']} ERP", "scopes": ["sales:read"]},
@@ -1005,6 +1006,15 @@ ROUTES: dict[str, Route] = {
     # The platform console (S8.5): a token without tenant that reads every
     # tenant on purpose; its scenarios are in test_platform_console.py
     "POST /api/platform/auth/login": Route(exempt="a platform operator, no tenant"),
+    "POST /api/platform/auth/login/two-factor": Route(
+        exempt="a platform operator, no tenant"
+    ),
+    "POST /api/platform/auth/login/two-factor/setup": Route(
+        exempt="a platform operator, no tenant"
+    ),
+    "POST /api/platform/auth/login/two-factor/enroll": Route(
+        exempt="a platform operator, no tenant"
+    ),
     "GET /api/platform/tenants": Route(exempt="the console lists every tenant"),
     "POST /api/platform/tenants": Route(exempt="the console creates a tenant"),
     "GET /api/platform/tenants/{tenant_id}": Route(
@@ -1030,6 +1040,22 @@ ROUTES: dict[str, Route] = {
     "POST /api/auth/select-tenant": Route(
         exempt="checks the membership of the chosen tenant (test_tenancy.py)"
     ),
+    "POST /api/auth/login/two-factor": Route(
+        exempt="before any tenant, like the login (test_two_factor.py)"
+    ),
+    "POST /api/auth/login/two-factor/setup": Route(
+        exempt="before any tenant, like the login (test_two_factor.py)"
+    ),
+    "POST /api/auth/login/two-factor/enroll": Route(
+        exempt="before any tenant, like the login (test_two_factor.py)"
+    ),
+    "GET /api/auth/two-factor": Route(exempt="the caller's own second factor"),
+    "POST /api/auth/two-factor/setup": Route(exempt="the caller's own second factor"),
+    "POST /api/auth/two-factor/enable": Route(exempt="the caller's own second factor"),
+    "POST /api/auth/two-factor/recovery-codes": Route(
+        exempt="the caller's own second factor"
+    ),
+    "POST /api/auth/two-factor/disable": Route(exempt="the caller's own second factor"),
     "POST /api/auth/refresh": Route(exempt="keeps the session's tenant"),
     "POST /api/auth/logout": Route(exempt="revokes the caller's session"),
     "GET /api/auth/me": Route(

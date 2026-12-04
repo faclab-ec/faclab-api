@@ -16,12 +16,15 @@ from src.shared.domain.exceptions import ConflictError
 class UserIsPlatformOperatorError(ConflictError):
     error_code = "USER_IS_PLATFORM_OPERATOR"
 
-    def __init__(self, user_id: int):
-        super().__init__(
+    def __init__(
+        self,
+        user_id: int,
+        message: str = (
             "the user is a platform operator; their password and name can't be "
-            "changed from a tenant",
-            detail=f"user_id={user_id}",
-        )
+            "changed from a tenant"
+        ),
+    ):
+        super().__init__(message, detail=f"user_id={user_id}")
 
 
 class PlatformOperators(ABC):
@@ -29,6 +32,11 @@ class PlatformOperators(ABC):
     def is_operator(self, user_id: int) -> bool:
         """True when the user has a row in `platform_operators`, active or not:
         an inactive operator may be activated again with the same password"""
+
+    @abstractmethod
+    def is_active_operator(self, user_id: int) -> bool:
+        """True when the user may log into the console today: an operator must
+        have the second factor (S9.5)"""
 
     def ensure_not_operator(self, user_id: int) -> None:
         if self.is_operator(user_id):

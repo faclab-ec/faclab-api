@@ -35,6 +35,7 @@ from opentelemetry import trace
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
+from src.shared.app.secrets import SecretBox
 from src.shared.domain.tenant import TenantContext, TenantSource
 from src.shared.infra.events.scope import create_sync_scope
 from src.shared.infra.telemetry_instruments import webhook_deliveries
@@ -42,7 +43,6 @@ from src.webhooks.app.commands.endpoints import (
     DisableFailingWebhookEndpointCommand,
     DisableFailingWebhookEndpointCommandHandler,
 )
-from src.webhooks.app.ports import SecretBox
 from src.webhooks.app.views import url_host
 from src.webhooks.domain.entities import (
     WebhookDeliveryStatus,
@@ -426,8 +426,8 @@ def create_dispatcher(on_cycle: Callable[[], None] | None = None) -> WebhookDisp
     from config import config
     from src.shared.infra.database import worker_session_maker
     from src.shared.infra.mail import mailer
+    from src.shared.infra.secrets import secret_box
     from src.webhooks.infra.notifications import DisabledEndpointNotifier
-    from src.webhooks.infra.secrets import secret_box
     from src.webhooks.infra.urls import DnsUrlGuard
 
     session_maker = worker_session_maker()

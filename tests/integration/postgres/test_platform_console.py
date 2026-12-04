@@ -21,6 +21,7 @@ from src.subscriptions.infra.models import PlanModel
 from src.tenancy.infra.models import MembershipModel
 from tests.integration.postgres.api import Api
 from tests.integration.postgres.tenants import OTHER_TENANT_RUC
+from tests.integration.postgres.two_factor import enroll, fresh_code
 
 LOGIN = "/api/platform/auth/login"
 TENANTS = "/api/platform/tenants"
@@ -35,6 +36,7 @@ NEW_COMPANY = {
 
 
 def _user(engine: Engine, username: str, *, operator: bool, active: bool = True):
+    """A user; an operator has its second factor on (S9.5)"""
     with Session(bind=engine) as session:
         user = UserModel(
             username=username,
@@ -48,16 +50,28 @@ def _user(engine: Engine, username: str, *, operator: bool, active: bool = True)
         if operator:
             session.add(PlatformOperatorModel(user_id=user.id, is_active=active))
         session.commit()
+    if operator:
+        enroll(engine, username)
 
 
-def _login(client, username: str = "ops", password: str = PASSWORD):
-    return client.post(LOGIN, json={"username": username, "password": password})
+def _login(client, engine: Engine, username: str = "ops", password: str = PASSWORD):
+    """The console's whole login: the password and then a code of the app
+    (S9.5). The first answer that isn't a success is returned as it is"""
+    first = client.post(LOGIN, json={"username": username, "password": password})
+    if first.status_code != 200:
+        return first
+    token = first.json()["data"]["twoFactorToken"]
+    return client.post(
+        f"{LOGIN}/two-factor",
+        json={"code": fresh_code(engine, username)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
 
 @pytest.fixture
 def operator(client, pg_engine) -> dict[str, str]:
     _user(pg_engine, "ops", operator=True)
-    response = _login(client)
+    response = _login(client, pg_engine)
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['data']['accessToken']}"}
 
@@ -89,7 +103,7 @@ def _code(response) -> str:
 def test_an_operator_logs_in_with_a_token_without_tenant(client, pg_engine):
     _user(pg_engine, "ops", operator=True)
 
-    response = _login(client)
+    response = _login(client, pg_engine)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -111,7 +125,7 @@ def test_a_wrong_password_a_stranger_and_a_non_operator_fail_alike(
     _user(pg_engine, "ops", operator=True)
     _user(pg_engine, "regular", operator=False)
 
-    response = _login(client, username, password)
+    response = _login(client, pg_engine, username, password)
 
     assert (response.status_code, _code(response)) == (401, "INVALID_CREDENTIALS")
 
@@ -125,7 +139,7 @@ def test_a_deactivated_operator_cannot_log_in_nor_use_its_token(
         session.commit()
 
     assert client.get(TENANTS, headers=operator).status_code == 403
-    assert _login(client).status_code == 401
+    assert _login(client, pg_engine).status_code == 401
 
 
 # An operator's identity can't be taken from a company (S9.3)
@@ -169,8 +183,8 @@ def test_a_company_admin_cannot_reset_nor_rename_an_operator(
 
     assert (reset.status_code, _code(reset)) == (409, "USER_IS_PLATFORM_OPERATOR")
     assert (rename.status_code, _code(rename)) == (409, "USER_IS_PLATFORM_OPERATOR")
-    assert _login(client, "ops", "taken-over-1").status_code == 401
-    assert _login(client).status_code == 200
+    assert _login(client, pg_engine, "ops", "taken-over-1").status_code == 401
+    assert _login(client, pg_engine).status_code == 200
 
 
 def test_a_temporary_password_does_not_open_the_console(client, pg_engine):
@@ -179,7 +193,7 @@ def test_a_temporary_password_does_not_open_the_console(client, pg_engine):
         session.execute(update(UserModel).values(must_change_password=True))
         session.commit()
 
-    response = _login(client)
+    response = _login(client, pg_engine)
 
     assert (response.status_code, _code(response)) == (403, "PASSWORD_CHANGE_REQUIRED")
 
@@ -199,13 +213,13 @@ def test_a_company_token_is_refused_on_the_console(client, admin):
     assert client.get(TENANTS).status_code == 401
 
 
-def test_a_disabled_console_answers_503(client, operator, monkeypatch):
+def test_a_disabled_console_answers_503(client, pg_engine, operator, monkeypatch):
     monkeypatch.setattr(config, "PLATFORM_CONSOLE_ENABLED", False)
 
     response = client.get(TENANTS, headers=operator)
 
     assert (response.status_code, _code(response)) == (503, "PLATFORM_CONSOLE_DISABLED")
-    assert _login(client).status_code == 503
+    assert _login(client, pg_engine).status_code == 503
 
 
 # Companies

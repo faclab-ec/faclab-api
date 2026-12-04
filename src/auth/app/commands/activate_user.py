@@ -51,4 +51,4 @@ class ActivateUserCommandHandler(CommandHandler[ActivateUserCommand, dict]):
             before=before,
             after={"active": membership.active},
         )
-        return member_dict(user, membership)
+        return member_dict(user, membership, self.repo)

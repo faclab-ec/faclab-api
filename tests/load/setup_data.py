@@ -108,7 +108,14 @@ class Api:
             json={"username": self.username, "password": self.password},
         )
         response.raise_for_status()
-        self.token = response.json()["data"]["accessToken"]
+        data = response.json()["data"]
+        if "twoFactorToken" in data:
+            # S9.5: the clone's administrators must have the second factor
+            raise SystemExit(
+                f"El login de {self.username} pide el segundo factor: levanta el "
+                'core con AUTH_TWO_FACTOR_REQUIRED_ROLES: "" (tests/load/README.md)'
+            )
+        self.token = data["accessToken"]
         self.logged_at = time.monotonic()
 
     def request(self, method: str, path: str, **kwargs: Any) -> Any:

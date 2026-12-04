@@ -20,13 +20,13 @@ class DeployedConfig(BaseConfig):
             "JWT_PRIVATE_KEY or JWT_PRIVATE_KEY_FILE": (
                 self.JWT_PRIVATE_KEY or self.JWT_PRIVATE_KEY_FILE
             ),
-        }
-        # The master key of the webhooks' secrets (S6.4); FernetSecretBox checks
-        # they are Fernet keys and not the development one
-        if self.WEBHOOKS_ENABLED:
-            required["SECRET_ENCRYPTION_KEYS or SECRET_ENCRYPTION_KEYS_FILE"] = (
+            # The master key of the webhooks' secrets (S6.4) and the users'
+            # TOTP seeds (S9.5); FernetSecretBox checks they are Fernet keys and
+            # not the development one
+            "SECRET_ENCRYPTION_KEYS or SECRET_ENCRYPTION_KEYS_FILE": (
                 self.SECRET_ENCRYPTION_KEYS or self.SECRET_ENCRYPTION_KEYS_FILE
-            )
+            ),
+        }
         missing = [name for name, value in required.items() if not value]
         if missing:
             raise RuntimeError(

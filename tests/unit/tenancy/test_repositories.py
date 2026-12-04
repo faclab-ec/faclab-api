@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from src.auth.domain.entities import Role
 from src.auth.infra.mappers import AuthSessionMapper, UserMapper
-from src.auth.infra.models import AuthSessionModel, UserModel
+from src.auth.infra.models import AuthSessionModel, UserModel, UserTwoFactorModel
 from src.auth.infra.repositories import (
     SqlAlchemyAuthSessionRepository,
     SqlAlchemyUserRepository,
@@ -35,6 +35,8 @@ def session() -> Iterator[Session]:
             AuthSessionModel,
             BranchModel,
             UserBranchAccessModel,
+            # The list of users says who has the second factor on (S9.5)
+            UserTwoFactorModel,
         )
     ]
     Base.metadata.create_all(engine, tables=tables)

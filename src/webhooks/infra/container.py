@@ -27,7 +27,6 @@ from src.webhooks.infra.repositories import (
     SqlAlchemyWebhookEndpointRepository,
     SqlAlchemyWebhookQueue,
 )
-from src.webhooks.infra.secrets import secret_box
 from src.webhooks.infra.urls import webhook_url_policy
 
 
@@ -40,7 +39,6 @@ def webhook_settings() -> WebhookSettings:
 
 INJECTABLES = [
     webhook_settings,
-    secret_box,
     webhook_url_policy,
     WebhookEndpointMapper,
     WebhookDeliveryMapper,

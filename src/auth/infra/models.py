@@ -1,7 +1,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Uuid
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.shared.infra.database import Base
@@ -66,3 +76,46 @@ class LoginFailureModel(Base):
         String(45), nullable=True, index=True
     )
     attempted_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+
+
+class UserTwoFactorModel(Base):
+    """The second factor of a user (S9.5): a platform table, like `users`. One
+    row per user; while `enabled_at` is null the enrollment is pending"""
+
+    __tablename__ = "user_two_factor"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    # The TOTP seed encrypted with SECRET_ENCRYPTION_KEYS (Fernet); never in
+    # clear, never exported
+    secret_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # The 30-second step of the last code accepted: none at or before it works
+    last_used_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=datetime.now
+    )
+
+
+class UserRecoveryCodeModel(Base):
+    """A recovery code of a user's second factor (S9.5): only its SHA-256"""
+
+    __tablename__ = "user_recovery_codes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "code_hash", name="uq_user_recovery_codes_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=datetime.now
+    )

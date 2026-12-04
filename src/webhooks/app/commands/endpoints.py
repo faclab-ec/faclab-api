@@ -15,9 +15,10 @@ from src.integrations.domain.exceptions import IntegrationClientRevokedError
 from src.shared.app.audit import AuditAction, AuditTrail, changed
 from src.shared.app.commands import Command, CommandHandler
 from src.shared.app.plans import PlanLimits, PlanResource
+from src.shared.app.secrets import SecretBox
 from src.shared.domain.exceptions import NotFoundError
 from src.webhooks.app.outbox import WebhookOutbox
-from src.webhooks.app.ports import SecretBox, WebhookUrlPolicy
+from src.webhooks.app.ports import WebhookUrlPolicy
 from src.webhooks.app.repositories import (
     WebhookDeliveryRepository,
     WebhookEndpointRepository,

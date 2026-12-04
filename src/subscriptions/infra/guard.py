@@ -62,6 +62,8 @@ WRITE_ALLOWED: tuple[tuple[str, str], ...] = (
     ("POST", "/api/admin/data-exports"),
     # Taking access away
     ("POST", "/api/admin/users/{user_id}/deactivate"),
+    # A user who lost the phone gets back in to read, and their sessions end
+    ("POST", "/api/admin/users/{user_id}/reset-two-factor"),
     ("POST", "/api/admin/integrations/{id}/revoke"),
     ("POST", "/api/admin/integrations/{id}/secrets/{secret_id}/revoke"),
     ("POST", "/api/admin/webhook-endpoints/{id}/disable"),

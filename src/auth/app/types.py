@@ -12,10 +12,13 @@ class TenantMember:
 
     user: User
     membership: Membership
+    # Whether the user has the second factor on (S9.5)
+    two_factor_enabled: bool = False
 
     def dict(self) -> dict[str, Any]:
         return {
             **self.user.dict(),
             "role": self.membership.role,
             "is_active": self.membership.active,
+            "two_factor_enabled": self.two_factor_enabled,
         }

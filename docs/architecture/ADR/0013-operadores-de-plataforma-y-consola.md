@@ -27,7 +27,10 @@ una empresa como si fuera uno de sus usuarios.
   `python -m src.platform_console.cli` (`make platform`), como `faclab_worker`.
 - El operador es un usuario global existente y entra con su contraseña en `POST /api/platform/auth/login`
   (mismo bloqueo por intentos que el login de empresa; quien no es operador falla igual que con una
-  contraseña equivocada). El token es `typ=platform`, sin `tid`, `role`, `perms` ni `sid`, con
+  contraseña equivocada). Desde S9.5 la contraseña sola no entrega el token: la consola siempre pide un
+  código TOTP (o un código de recuperación) en `/api/platform/auth/login/two-factor`, y el operador sin
+  segundo factor lo configura en ese ingreso; `AUTH_TWO_FACTOR_ENABLED` no lo apaga aquí. El token es
+  `typ=platform`, sin `tid`, `role`, `perms` ni `sid`, con
   `aud=faclab-core` solamente (faclab-invoicing lo rechaza), de `PLATFORM_TOKEN_TTL_SECONDS` (900) y sin
   refresh: al vencer se vuelve a ingresar.
 - `AuthMiddleware` lo reconoce y deja la solicitud **sin** `TenantContext`. En las rutas de una empresa
@@ -53,6 +56,8 @@ una empresa como si fuera uno de sus usuarios.
   administrador de la empresa con su propio token. La consola ve la facturación con lo que core ya sabe
   (ventas por estado de factura, diferencias, comprobantes del mes).
 - Un operador con la contraseña robada puede ver y suspender todas las empresas: el token es corto y sin
-  refresh, la contraseña tiene bloqueo por intentos y la tabla se edita solo desde el servidor. Falta una
-  segunda verificación (pendiente).
+  refresh, la contraseña tiene bloqueo por intentos y la tabla se edita solo desde el servidor. Desde S9.5
+  además necesita el segundo factor del operador; un operador que pierde el teléfono y sus códigos de
+  recuperación lo recupera con la CLI (`make platform args="two-factor-reset ..."`), nunca desde una
+  empresa.
 - `PLATFORM_CONSOLE_ENABLED=false` apaga la consola entera (503 `PLATFORM_CONSOLE_DISABLED`).

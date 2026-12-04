@@ -5,9 +5,16 @@ from fastapi import APIRouter, Depends, Query, Request
 from wireup import Injected
 
 from config import config
-from src.auth.domain.exceptions import PlatformConsoleDisabledError
+from src.auth.app.services.two_factor import TwoFactorSetup
+from src.auth.domain.exceptions import InvalidTokenError, PlatformConsoleDisabledError
 from src.auth.domain.principals import PlatformPrincipal
 from src.auth.infra.dependencies import get_platform_principal
+from src.auth.infra.validators import (
+    TwoFactorChallengeResponse,
+    TwoFactorCodeRequest,
+    TwoFactorEnrollRequest,
+    TwoFactorSetupResponse,
+)
 from src.data_protection.app.commands.offboarding import (
     CancelOffboardingCommand,
     CancelOffboardingCommandHandler,
@@ -15,8 +22,15 @@ from src.data_protection.app.commands.offboarding import (
     StartOffboardingCommandHandler,
 )
 from src.platform_console.app.commands.login import (
+    PlatformEnrollTwoFactorCommand,
+    PlatformEnrollTwoFactorCommandHandler,
     PlatformLoginCommand,
     PlatformLoginCommandHandler,
+    PlatformLoginResult,
+    PlatformStartTwoFactorEnrollmentCommand,
+    PlatformStartTwoFactorEnrollmentCommandHandler,
+    PlatformVerifyTwoFactorCommand,
+    PlatformVerifyTwoFactorCommandHandler,
 )
 from src.platform_console.app.commands.tenants import (
     ActivateTenantCommand,
@@ -38,6 +52,7 @@ from src.platform_console.infra.validators import (
     CreatedTenantResponse,
     CreateTenantRequest,
     OffboardingResponse,
+    PlatformEnrolledLoginResponse,
     PlatformLoginRequest,
     PlatformTokenResponse,
     SuspendTenantRequest,
@@ -83,16 +98,43 @@ class PlatformRouter:
         guard = [Depends(get_platform_principal)]
         self.router.post(
             "/auth/login",
-            response_model=DataResponse[PlatformTokenResponse],
-            summary="Log a platform operator in",
+            response_model=DataResponse[TwoFactorChallengeResponse],
+            summary="Log a platform operator in: the password",
             description=(
                 "Username and password of a user that is an active platform "
-                "operator. The token has no tenant, lasts "
-                "`PLATFORM_TOKEN_TTL_SECONDS` and has no refresh token. It only "
-                "works under /api/platform. Same lockout as the companies' login."
+                "operator. The console always asks for the second factor "
+                "(S9.5): the answer is a `twoFactorToken` for "
+                "`/auth/login/two-factor` (`step` `verify`) or, for an operator "
+                "without it yet, for `/auth/login/two-factor/setup` and "
+                "`/enroll` (`step` `enroll`). Same lockout as the companies' login."
             ),
             responses=RESPONSES_COMMAND,
         )(self.login)
+        self.router.post(
+            "/auth/login/two-factor",
+            response_model=DataResponse[PlatformTokenResponse],
+            summary="Log a platform operator in: the second factor",
+            description=(
+                "With the login's `twoFactorToken` as `Authorization: Bearer`, a "
+                "code of the app or a recovery code. The token has no tenant, "
+                "lasts `PLATFORM_TOKEN_TTL_SECONDS` and has no refresh token. It "
+                "only works under /api/platform. A wrong, used or expired code: "
+                "`INVALID_TWO_FACTOR_CODE` (401)."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.login_two_factor)
+        self.router.post(
+            "/auth/login/two-factor/setup",
+            response_model=DataResponse[TwoFactorSetupResponse],
+            summary="Set an operator's second factor up during the login",
+            responses=RESPONSES_COMMAND,
+        )(self.login_two_factor_setup)
+        self.router.post(
+            "/auth/login/two-factor/enroll",
+            response_model=DataResponse[PlatformEnrolledLoginResponse],
+            summary="Turn an operator's second factor on and log in",
+            responses=RESPONSES_COMMAND,
+        )(self.login_two_factor_enroll)
         self.router.get(
             "/tenants",
             response_model=DataResponse[TenantListResponse],
@@ -184,21 +226,72 @@ class PlatformRouter:
         credentials: PlatformLoginRequest,
         request: Request,
         meta: Meta = Depends(get_meta),
-    ) -> DataResponse[PlatformTokenResponse]:
-        result = handler.handle(
+    ) -> DataResponse[TwoFactorChallengeResponse]:
+        challenge = handler.handle(
             PlatformLoginCommand(
                 username=credentials.username,
                 password=credentials.password,
-                ip_address=request.client.host if request.client else None,
+                ip_address=_client_ip(request),
             )
         )
         return DataResponse(
-            data=PlatformTokenResponse(
-                access_token=result.token.access_token,
-                expires_in=result.token.expires_in,
-                token_type=result.token.token_type,
-                username=result.username,
-                display_name=result.display_name,
+            data=TwoFactorChallengeResponse(
+                two_factor_token=challenge.token,
+                expires_in=challenge.expires_in,
+                step=challenge.step,
+            ),
+            meta=meta,
+        )
+
+    def login_two_factor(
+        self,
+        handler: Injected[PlatformVerifyTwoFactorCommandHandler],
+        body: TwoFactorCodeRequest,
+        request: Request,
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[PlatformTokenResponse]:
+        result = handler.handle(
+            PlatformVerifyTwoFactorCommand(
+                token=_bearer(request),
+                code=body.code,
+                recovery_code=body.recovery_code,
+                ip_address=_client_ip(request),
+            )
+        )
+        return DataResponse(data=_platform_token(result), meta=meta)
+
+    def login_two_factor_setup(
+        self,
+        handler: Injected[PlatformStartTwoFactorEnrollmentCommandHandler],
+        request: Request,
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[TwoFactorSetupResponse]:
+        setup: TwoFactorSetup = handler.handle(
+            PlatformStartTwoFactorEnrollmentCommand(token=_bearer(request))
+        )
+        return DataResponse(
+            data=TwoFactorSetupResponse(
+                secret=setup.secret, otpauth_uri=setup.otpauth_uri, qr_svg=setup.qr_svg
+            ),
+            meta=meta,
+        )
+
+    def login_two_factor_enroll(
+        self,
+        handler: Injected[PlatformEnrollTwoFactorCommandHandler],
+        body: TwoFactorEnrollRequest,
+        request: Request,
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[PlatformEnrolledLoginResponse]:
+        result = handler.handle(
+            PlatformEnrollTwoFactorCommand(
+                token=_bearer(request), code=body.code, ip_address=_client_ip(request)
+            )
+        )
+        return DataResponse(
+            data=PlatformEnrolledLoginResponse(
+                recovery_codes=result.recovery_codes,
+                login=_platform_token(result.login),
             ),
             meta=meta,
         )
@@ -381,3 +474,26 @@ class PlatformRouter:
         return DataResponse(
             data=[PlanResponse.model_validate(plan) for plan in plans], meta=meta
         )
+
+
+def _client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+def _bearer(request: Request) -> str:
+    """The login's second-factor token, as `Authorization: Bearer`"""
+    header = request.headers.get("authorization") or ""
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise InvalidTokenError("no token; log in again")
+    return token.strip()
+
+
+def _platform_token(result: PlatformLoginResult) -> PlatformTokenResponse:
+    return PlatformTokenResponse(
+        access_token=result.token.access_token,
+        expires_in=result.token.expires_in,
+        token_type=result.token.token_type,
+        username=result.username,
+        display_name=result.display_name,
+    )

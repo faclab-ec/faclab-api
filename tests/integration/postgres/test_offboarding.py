@@ -38,6 +38,7 @@ from tests.integration.postgres.isolation.dataset import build_tenant
 from tests.integration.postgres.isolation.harness import tenant_rows
 from tests.integration.postgres.support import issue_headers
 from tests.integration.postgres.tenants import OTHER_TENANT_RUC, ensure_tenant
+from tests.integration.postgres.two_factor import enroll
 
 GRACE = 30
 YEARS = 7
@@ -213,6 +214,17 @@ def test_anonymizing_keeps_what_tax_law_requires_and_removes_the_rest(
     }
     customers_before = _customers(pg_engine, a_id)
     assert kept["sales"] and kept["customers"] and kept["pos_shift_closings"]
+    # Each admin with the second factor on (S9.5), A's with recovery codes
+    enroll(pg_engine, "admin-a")
+    enroll(pg_engine, "admin-b")
+    with pg_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO user_recovery_codes (user_id, code_hash, created_at) "
+                "SELECT id, repeat('a', 64), now() FROM users "
+                "WHERE username = 'admin-a'"
+            )
+        )
     assert plan["purge"].get("memberships") and plan["anonymize"]["customers"]
 
     result = _run(
@@ -243,6 +255,7 @@ def test_anonymizing_keeps_what_tax_law_requires_and_removes_the_rest(
     # suspension; no session can refresh it and no membership logs in again)
     assert _count(pg_engine, "auth_sessions", a_id) == 0
     assert _count(pg_engine, "memberships", a_id) == 0
+    assert _second_factors(pg_engine) == {"admin-b": 0}
     assert _tenant(pg_engine, a_id)["status"] == "offboarded"
     # The other company is exactly as it was
     assert tenant_rows(pg_engine, b_id) == b_before
@@ -254,6 +267,20 @@ def test_anonymizing_keeps_what_tax_law_requires_and_removes_the_rest(
         )
     with pytest.raises(Exception, match="offboarded"):
         _run(a_id, CancelOffboardingCommandHandler, CancelOffboardingCommand())
+
+
+def _second_factors(engine) -> dict[str, int]:
+    """Who has a second factor, and their recovery codes"""
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT u.username, count(c.id) FROM user_two_factor f "
+                "JOIN users u ON u.id = f.user_id "
+                "LEFT JOIN user_recovery_codes c ON c.user_id = f.user_id "
+                "GROUP BY u.username"
+            )
+        ).all()
+    return {row[0]: row[1] for row in rows}
 
 
 def _customers(engine, tenant_id):

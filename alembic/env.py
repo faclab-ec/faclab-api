@@ -7,7 +7,11 @@ from alembic import context
 
 # Import all models for autogenerate support
 from src.audit.infra.models import AuditLogModel  # noqa: F401
-from src.auth.infra.models import UserModel  # noqa: F401
+from src.auth.infra.models import (  # noqa: F401
+    UserModel,
+    UserRecoveryCodeModel,
+    UserTwoFactorModel,
+)
 from src.catalog.product.infra.models import CategoryModel, ProductModel  # noqa: F401
 from src.catalog.uom.infra.models import UnitOfMeasureModel  # noqa: F401
 from src.customers.infra.models import CustomerContactModel, CustomerModel  # noqa: F401

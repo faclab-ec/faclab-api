@@ -14,9 +14,26 @@ make platform args="operators"
 make platform args="operator-remove --username ana --by <quien lo hace>"
 ```
 
-El usuario debe existir (cualquier usuario de la plataforma). Entra con su contraseña de siempre; el
-token dura 15 minutos y no se renueva: al vencer, se ingresa de nuevo. Quitar a un operador rige de
+El usuario debe existir (cualquier usuario de la plataforma). Entra con su contraseña de siempre y,
+siempre, un código de su app autenticadora (S9.5): la consola no acepta un ingreso sin segundo factor.
+El token dura 15 minutos y no se renueva: al vencer, se ingresa de nuevo. Quitar a un operador rige de
 inmediato.
+
+### El segundo factor del operador
+
+1. Instala en el teléfono una app autenticadora (Google Authenticator, Microsoft Authenticator, Authy u
+   otra que use códigos de 6 dígitos).
+2. En el primer ingreso a `/platform`, después de la contraseña, la consola muestra un código QR y la
+   clave para escribirla a mano. Escanéalo con la app y escribe el código que muestra.
+3. La consola muestra **diez códigos de recuperación**, una sola vez. Guárdalos fuera del teléfono (en el
+   gestor de contraseñas del equipo o impresos en un lugar seguro). Cada uno sirve una vez, en lugar del
+   código de la app.
+4. Desde entonces, cada ingreso pide la contraseña y un código. Un operador que además trabaja en una
+   empresa también lo da al entrar a ella.
+
+Si pierde el teléfono, entra con un código de recuperación y, desde **Seguridad y sesiones** (en la web
+de una empresa, si tiene una), desactiva el factor y vuelve a configurarlo con el teléfono nuevo. Si
+perdió también los códigos, otro operador lo restablece con la CLI (sección 5).
 
 ## 2. Alta de la empresa (consola)
 
@@ -26,6 +43,9 @@ inmediato.
    `001`, la bodega `BOD-001`, la ubicación `GENERAL`, la caja `CAJA-01` y la suscripción.
 3. La **contraseña temporal** del administrador se muestra una sola vez: entrégala por un canal seguro.
    Debe cambiarla al ingresar. Si el usuario ya existía, ingresa con la contraseña de siempre.
+4. Como administrador, en su primer ingreso configura la **verificación en dos pasos** (S9.5): una app
+   autenticadora en su teléfono y sus diez códigos de recuperación. Envíale la
+   [guía para el cliente](segundo-factor-guia.md) junto con la contraseña temporal.
 
 El alta es idempotente por RUC: repetirla completa lo que haya quedado a medias.
 
@@ -82,5 +102,25 @@ fijado. No hay forma de volver al ambiente de pruebas. Un servidor con `NODE_ENV
 - `PLATFORM_CONSOLE_ENABLED=false` oculta toda la consola (503); no afecta a ninguna empresa.
 - La contraseña de un operador es la de su usuario global: se restablece como la de cualquier usuario
   ([auth-spec.md](auth-spec.md)).
+- **Restablecer un segundo factor** (S9.5) cuando alguien perdió el teléfono y sus códigos de
+  recuperación. Lo hace el administrador de su empresa desde **Usuarios → Restablecer verificación**;
+  le toca al soporte de Faclab, con la CLI, cuando es un operador, el único administrador de su empresa
+  o un usuario de varias empresas:
+
+  ```bash
+  make platform args="two-factor-reset --username ana --by <quien lo hace>"
+  ```
+
+  Borra el factor y los códigos, cierra todas sus sesiones y queda en la bitácora de cada empresa del
+  usuario (`user.two_factor_reset`) y en el log (`two_factor_reset`). En su próximo ingreso configura el
+  teléfono nuevo.
+
+  **Antes de restablecerlo, confirma que quien lo pide es el dueño del usuario** (ASVS 6.4.4): quien
+  pide el reseteo es justo quien un atacante con la contraseña robada fingiría ser. Llama al número que
+  la empresa tiene registrado (el del contrato, no uno que venga en el pedido), o confírmalo en persona o
+  por videollamada con su cédula; para un operador, con otro operador que lo conozca. Nunca solo por el
+  correo o el chat desde el que llegó el pedido. En `--by` va quién lo hace; anota aparte cómo se confirmó.
+- `AUTH_TWO_FACTOR_ENABLED=false` deja de pedir el código en las empresas (rollback) sin borrar las
+  altas; la consola lo sigue pidiendo.
 - Pasar a producción por error no se deshace desde la consola: hay que corregirlo en la base de
   faclab-invoicing (`issuers.environment`) y anotarlo.

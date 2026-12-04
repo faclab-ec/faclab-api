@@ -1,6 +1,6 @@
-"""The endpoints' secrets, encrypted in the database with the environment's
-master key (TARGET_ARCHITECTURE.md §6): Fernet (AES-128-CBC with an
-HMAC-SHA256), from `cryptography`.
+"""Secrets encrypted in the database with the environment's master key
+(TARGET_ARCHITECTURE.md §6): the webhooks' secrets (S6.4) and the users' TOTP
+seeds (S9.5). Fernet (AES-128-CBC with an HMAC-SHA256), from `cryptography`.
 
 SECRET_ENCRYPTION_KEYS lists Fernet keys separated by commas (or the file of
 SECRET_ENCRYPTION_KEYS_FILE does): the first one encrypts and any of them
@@ -19,7 +19,7 @@ from wireup import injectable
 
 from config import config
 from config.base import BaseConfig
-from src.webhooks.app.ports import SecretBox
+from src.shared.app.secrets import SecretBox
 
 DEVELOPMENT_KEY = base64.urlsafe_b64encode(
     hashlib.sha256(b"faclab-core development-only secret encryption key").digest()
@@ -48,8 +48,8 @@ class FernetSecretBox(SecretBox):
             return self._fernet.decrypt(sealed.encode()).decode()
         except InvalidToken:
             raise RuntimeError(
-                "A webhook secret can't be decrypted with SECRET_ENCRYPTION_KEYS: "
-                "the key that encrypted it is missing"
+                "A secret can't be decrypted with SECRET_ENCRYPTION_KEYS: the key "
+                "that encrypted it is missing"
             ) from None
 
     @classmethod

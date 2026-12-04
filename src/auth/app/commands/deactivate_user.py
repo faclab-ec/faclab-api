@@ -55,4 +55,4 @@ class DeactivateUserCommandHandler(CommandHandler[DeactivateUserCommand, dict]):
         self.session_repo.revoke_all_for_user(
             user.require_id(), datetime.now(), tenant_id=command.tenant_id
         )
-        return member_dict(user, membership)
+        return member_dict(user, membership, self.repo)

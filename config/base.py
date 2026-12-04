@@ -5,6 +5,23 @@ from environs import Env
 
 env = Env()
 
+# The roles of src/auth/domain/entities.py (Role), by name
+ROLE_NAMES = ("ADMIN", "MANAGER", "OPERATOR", "VIEWER", "CASHIER")
+
+
+def role_names(variable: str, default: list[str]) -> list[str]:
+    """Role names separated by commas, without spaces nor case; an unknown one
+    stops the startup naming it"""
+    names = [name.strip().upper() for name in env.list(variable, default)]
+    names = [name for name in names if name]
+    unknown = sorted(set(names) - set(ROLE_NAMES))
+    if unknown:
+        raise RuntimeError(
+            f"{variable} names unknown roles: {', '.join(unknown)} "
+            f"(roles: {', '.join(ROLE_NAMES)})"
+        )
+    return names
+
 
 @dataclass
 class OpenTelemetryConfig:
@@ -196,6 +213,28 @@ class BaseConfig:
         5,
         validate=lambda value: 0 <= value <= 60,
     )
+    # Second factor (S9.5, docs/auth-spec.md): a TOTP code after the password.
+    # A user with one of these roles in any active tenant, or a platform
+    # operator, must have it; anyone else may turn it on. Empty: no role
+    # requires it (the default in local)
+    AUTH_TWO_FACTOR_REQUIRED_ROLES: list[str] = role_names(
+        "AUTH_TWO_FACTOR_REQUIRED_ROLES", ["ADMIN"]
+    )
+    # false: the companies' login asks no code and nothing is required, the
+    # enrollments stay (rollback switch). The platform console always asks it
+    AUTH_TWO_FACTOR_ENABLED = env.bool("AUTH_TWO_FACTOR_ENABLED", True)
+    # Lifetime of the token between the password and the code, and of the one
+    # to enroll (installing an authenticator app takes longer)
+    AUTH_TWO_FACTOR_TOKEN_TTL_SECONDS = env.int(
+        "AUTH_TWO_FACTOR_TOKEN_TTL_SECONDS",
+        300,
+        validate=lambda value: 60 <= value <= 900,
+    )
+    AUTH_TWO_FACTOR_ENROLL_TTL_SECONDS = env.int(
+        "AUTH_TWO_FACTOR_ENROLL_TTL_SECONDS",
+        600,
+        validate=lambda value: 60 <= value <= 1800,
+    )
 
     #
     # Integration clients (S6.2): OAuth 2.0 client credentials at
@@ -274,9 +313,9 @@ class BaseConfig:
         "WEBHOOK_RETENTION_DAYS", 30, validate=lambda value: value > 0
     )
     WEBHOOK_ALLOW_PRIVATE_URLS = env.bool("WEBHOOK_ALLOW_PRIVATE_URLS", False)
-    # The master key of the secrets kept in the database (the webhooks'):
-    # Fernet keys separated by commas, the first one encrypts. Required outside
-    # local, in the variable or in the file
+    # The master key of the secrets kept in the database (the webhooks' and the
+    # users' TOTP seeds, S9.5): Fernet keys separated by commas, the first one
+    # encrypts. Required outside local, in the variable or in the file
     SECRET_ENCRYPTION_KEYS = env.str("SECRET_ENCRYPTION_KEYS", "")
     SECRET_ENCRYPTION_KEYS_FILE = env.str("SECRET_ENCRYPTION_KEYS_FILE", "")
 

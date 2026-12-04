@@ -4,8 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.auth.app.commands.login import LoginCommand, LoginCommandHandler, LoginResult
-from src.auth.app.repositories import LoginFailureRepository
+from src.auth.app.commands.login import (
+    LoginCommand,
+    LoginCommandHandler,
+    LoginCompletion,
+    LoginResult,
+)
 from src.auth.app.services.token_service import SelectionToken, TokenPair
 from src.auth.domain.entities import (
     AuthSession,
@@ -22,42 +26,11 @@ from src.auth.domain.exceptions import (
     LoginLockedError,
     NoActiveTenantError,
 )
+from src.auth.domain.two_factor import TwoFactorPolicy
 from src.tenancy.app.types import TenantAccess
 from src.tenancy.domain.entities import Membership, Tenant
-
-
-class InMemoryLoginFailures(LoginFailureRepository):
-    def __init__(self):
-        self.failures: list[LoginFailure] = []
-
-    def _of(self, username, ip_address):
-        return [
-            f
-            for f in self.failures
-            if (username is not None and f.username == username)
-            or (username is None and f.ip_address == ip_address)
-        ]
-
-    def add(self, failure):
-        self.failures.append(failure)
-
-    def last_failure_at(self, *, username=None, ip_address=None):
-        times = [f.attempted_at for f in self._of(username, ip_address)]
-        return max(times, default=None)
-
-    def count_since(self, since, *, username=None, ip_address=None):
-        return sum(1 for f in self._of(username, ip_address) if f.attempted_at > since)
-
-    def clear_for_username(self, username):
-        self.failures = [f for f in self.failures if f.username != username]
-
-    def purge_before(self, before):
-        self.failures = [f for f in self.failures if f.attempted_at >= before]
-
-    def age(self, by: timedelta):
-        for f in self.failures:
-            f.attempted_at -= by
-
+from tests.login_failures import InMemoryLoginFailures
+from tests.two_factor import two_factor_service
 
 POLICY = LoginLockoutPolicy(
     max_failures_per_user=3,
@@ -93,7 +66,13 @@ def _token(result: LoginResult) -> str:
     return result.session.pair.access_token
 
 
-def _handler(user=None, verify=True, failures=None, accesses=ONE_TENANT):
+# Nobody must have the second factor here: its login has its own tests
+NO_TWO_FACTOR = TwoFactorPolicy(required_roles=frozenset())
+
+
+def _handler(
+    user=None, verify=True, failures=None, accesses=ONE_TENANT, policy=NO_TWO_FACTOR
+):
     repo = MagicMock()
     repo.get_by_username.return_value = user
     repo.update.side_effect = lambda u: u
@@ -120,16 +99,25 @@ def _handler(user=None, verify=True, failures=None, accesses=ONE_TENANT):
     )
     publisher = MagicMock()
     failures = failures if failures is not None else InMemoryLoginFailures()
-    handler = LoginCommandHandler(
+    completion = LoginCompletion(
         repo,
         session_repo,
         failures,
         memberships,
-        POLICY,
         SessionPolicy(),
-        hasher,
         token_service,
         publisher,
+    )
+    handler = LoginCommandHandler(
+        repo,
+        failures,
+        memberships,
+        POLICY,
+        hasher,
+        token_service,
+        policy,
+        two_factor_service(failures, POLICY, policy=policy, memberships=memberships),
+        completion,
     )
     return handler, repo, publisher, session_repo, token_service, hasher, failures
 

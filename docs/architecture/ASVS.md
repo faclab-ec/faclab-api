@@ -1,8 +1,9 @@
-# ASVS 5.0 nivel 2: cumplimiento de Faclab (S9.3, al día con S9.4)
+# ASVS 5.0 nivel 2: cumplimiento de Faclab (S9.3, al día con S9.5)
 
 > Revisión de 2026-11-27 sobre faclab-core, faclab-invoicing, faclab-web, faclab-infra y staging, con el código de
 > las ramas `fix/s9-3-revision-de-seguridad`. El informe, con los hallazgos `S-xx`, las pruebas y los escaneos, está en
-> [SEGURIDAD.md](SEGURIDAD.md). S9.4 (2026-11-30, sesiones y contraseñas) actualizó 19 filas de V3, V6, V7, V10 y V14.
+> [SEGURIDAD.md](SEGURIDAD.md). S9.4 (2026-11-30, sesiones y contraseñas) actualizó 19 filas de V3, V6, V7, V10 y V14;
+> S9.5 (2026-12-04, segundo factor) actualizó 15 filas de V6, V7, V11 y V16.
 
 Fuente: los 253 requisitos de nivel 1 y 2 del archivo JSON oficial de OWASP ASVS 5.0.0
 (`OWASP_Application_Security_Verification_Standard_5.0.0_en.json`). Cada requisito se comprobó contra el código, la
@@ -11,7 +12,7 @@ configuración del stack de producción y las pruebas; la evidencia apunta al ar
 - **Cumple**: el requisito se satisface en los cuatro repos.
 - **Parcial**: se satisface en parte, o en un servicio y no en otro; la nota dice qué falta y dónde se planifica.
 - **No cumple**: no se satisface; la nota nombra el hallazgo y la sesión que lo resuelve.
-- **No aplica**: la funcionalidad no existe (GraphQL, WebSocket, WebRTC, OIDC, segundo factor hasta S9.5).
+- **No aplica**: la funcionalidad no existe (GraphQL, WebSocket, WebRTC, OIDC, autenticación fuera de banda).
 
 ## Resumen
 
@@ -22,7 +23,7 @@ configuración del stack de producción y las pruebas; la evidencia apunta al ar
 | V3. Seguridad del frontend web | 16 | 3 | 0 | 0 |
 | V4. API y servicios web | 2 | 1 | 1 | 6 |
 | V5. Manejo de archivos | 8 | 0 | 0 | 1 |
-| V6. Autenticación | 21 | 1 | 1 | 12 |
+| V6. Autenticación | 28 | 1 | 0 | 6 |
 | V7. Gestión de sesiones | 15 | 1 | 0 | 2 |
 | V8. Autorización | 5 | 2 | 0 | 0 |
 | V9. Tokens autocontenidos | 7 | 0 | 0 | 0 |
@@ -34,11 +35,12 @@ configuración del stack de producción y las pruebas; la evidencia apunta al ar
 | V15. Codificación y arquitectura seguras | 9 | 4 | 0 | 0 |
 | V16. Registro de seguridad y manejo de errores | 11 | 4 | 1 | 0 |
 | V17. WebRTC | 0 | 0 | 0 | 7 |
-| **Total (253)** | **156** | **34** | **6** | **57** |
+| **Total (253)** | **163** | **34** | **5** | **51** |
 
-De los 196 requisitos que aplican, 156 se cumplen, 34 en parte y 6 no. No queda ningún incumplimiento de nivel 1: S9.4
-cerró 6.2.4 (contraseñas comunes), 6.2.8 (truncado de bcrypt) y 7.4.1 (access token vigente tras el logout). El de nivel 2 más
-importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
+De los 202 requisitos que aplican, 163 se cumplen, 34 en parte y 5 no. No queda ningún incumplimiento de nivel 1: S9.4
+cerró 6.2.4 (contraseñas comunes), 6.2.8 (truncado de bcrypt) y 7.4.1 (access token vigente tras el logout). S9.5 cerró el de
+nivel 2 más importante, 6.3.3 (segundo factor TOTP para los ADMIN y los operadores), y con él aplican y se cumplen 6.4.4 y 6.5.1
+a 6.5.5. 11.4.3 (SHA-1 en la firma) es un riesgo aceptado: lo exige el SRI.
 
 ## V1. Codificación y saneamiento
 
@@ -147,7 +149,7 @@ importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 
 |---|---|---|---|---|
 | 6.1.1 | L1 | Documentar límites y anti automatización contra ataques de credenciales | Cumple | `docs/auth-spec.md` (bloqueo por usuario e IP) y los límites de Caddy (`deploy/production/README.md`). |
 | 6.1.2 | L2 | Lista documentada de palabras del contexto prohibidas en contraseñas | Cumple | `docs/auth-spec.md` (Passwords): Faclab, el rubro, el nombre y el RUC de la empresa, el usuario, su email y su nombre (S9.4). |
-| 6.1.3 | L2 | Documentar todas las vías de autenticación | Cumple | Usuarios, operadores de plataforma y clientes OAuth en `docs/auth-spec.md` y ADR-0013. |
+| 6.1.3 | L2 | Documentar todas las vías de autenticación | Cumple | Usuarios (con su segundo factor desde S9.5), operadores de plataforma y clientes OAuth en `docs/auth-spec.md` y ADR-0013. |
 | 6.2.1 | L1 | Contraseñas de al menos 8 caracteres | Cumple | Mínimo 12 (`src/auth/domain/passwords.py`, S9.4). |
 | 6.2.2 | L1 | Los usuarios pueden cambiar su contraseña | Cumple | `POST /api/auth/change-password`. |
 | 6.2.3 | L1 | El cambio pide la contraseña actual y la nueva | Cumple | `change_password.py`. |
@@ -160,19 +162,19 @@ importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 
 | 6.2.10 | L2 | Sin rotación periódica obligatoria | Cumple | No se exige. |
 | 6.2.11 | L2 | Usar la lista de palabras del contexto | Cumple | `PasswordPolicy` la aplica al crear, cambiar y resetear (S9.4). |
 | 6.2.12 | L2 | Rechazar contraseñas filtradas | Cumple | Contra un conjunto local de contraseñas filtradas (las 100.000 más usadas de 10 millones, SecLists), sin enviar la contraseña a ningún servicio (S9.4). |
-| 6.3.1 | L1 | Controles contra relleno de credenciales y fuerza bruta | Cumple | Bloqueo por usuario (5) e IP (20) en 15 min, hash ficticio para usuarios inexistentes, 20 logins por minuto por IP en Caddy; prueba manual §5.5. |
+| 6.3.1 | L1 | Controles contra relleno de credenciales y fuerza bruta | Cumple | Bloqueo por usuario (5) e IP (20) en 15 min, que también cuenta los códigos del segundo factor (S9.5); hash ficticio para usuarios inexistentes, 20 logins por minuto por IP en Caddy; prueba manual §5.5. |
 | 6.3.2 | L1 | Sin cuentas por defecto | Cumple | El primer admin se crea con contraseña propia (`AUTH_SEED_*`, `PROVISION_ADMIN_PASSWORD`). |
-| 6.3.3 | L2 | Segundo factor o combinación de factores (L2) | No cumple | No hay segundo factor (S-21, S9.5). |
+| 6.3.3 | L2 | Segundo factor o combinación de factores (L2) | Cumple | TOTP (RFC 6238) obligatorio para quien es ADMIN en alguna empresa y para los operadores (la consola siempre lo pide), opcional para los demás; login en dos pasos con un token intermedio que ninguna otra ruta acepta (S9.5, S-21; `test_two_factor.py`). |
 | 6.3.4 | L2 | Sin vías de autenticación no documentadas | Cumple | Las tres vías están documentadas y cubiertas por pruebas de guardia. |
 | 6.4.1 | L1 | Contraseñas iniciales aleatorias, que vencen pronto | Parcial | El admin fija la temporal (web la genera al azar sin sesgo desde S9.3) y se fuerza el cambio; no vence. |
 | 6.4.2 | L1 | Sin pistas ni preguntas secretas | Cumple | No existen. |
-| 6.4.3 | L2 | Recuperación de contraseña segura | Cumple | No hay recuperación por correo; el admin resetea y se fuerza el cambio. Un operador ya no puede ser reseteado desde una empresa (S-01). |
-| 6.4.4 | L2 | Pérdida de un factor con prueba de identidad | No aplica | Sin segundo factor hasta S9.5. |
-| 6.5.1 | L2 | Códigos de un solo uso usables una vez | No aplica | Sin segundo factor hasta S9.5. |
-| 6.5.2 | L2 | Secretos de búsqueda con hash si tienen poca entropía | No aplica | Sin segundo factor hasta S9.5. |
-| 6.5.3 | L2 | Semillas TOTP generadas con CSPRNG | No aplica | Sin segundo factor hasta S9.5. |
-| 6.5.4 | L2 | Códigos con al menos 20 bits de entropía | No aplica | Sin segundo factor hasta S9.5. |
-| 6.5.5 | L2 | Vida definida de códigos y TOTP | No aplica | Sin segundo factor hasta S9.5. |
+| 6.4.3 | L2 | Recuperación de contraseña segura | Cumple | No hay recuperación por correo; el admin resetea y se fuerza el cambio, sin tocar el segundo factor (S9.5). Un operador ya no puede ser reseteado desde una empresa (S-01). |
+| 6.4.4 | L2 | Pérdida de un factor con prueba de identidad | Cumple | Códigos de recuperación propios; si se perdieron, otro ADMIN de la empresa o el soporte por la CLI restablecen el factor, auditado, después de confirmar la identidad por un canal ya conocido (`docs/onboarding-guide.md`, `docs/segundo-factor-guia.md`). Nadie restablece el suyo propio ni el de un operador o de un usuario de otra empresa desde una empresa. |
+| 6.5.1 | L2 | Códigos de un solo uso usables una vez | Cumple | Se guarda el paso del último código TOTP y se rechaza uno igual o anterior, con la fila bloqueada `FOR UPDATE`; cada código de recuperación se marca usado (S9.5, pruebas unitarias y `test_two_factor.py`). |
+| 6.5.2 | L2 | Secretos de búsqueda con hash si tienen poca entropía | Cumple | Códigos de recuperación de 120 bits guardados como SHA-256 (más de 112 bits: basta un hash aprobado sin sal). |
+| 6.5.3 | L2 | Semillas TOTP generadas con CSPRNG | Cumple | Semillas de 160 bits y códigos de recuperación con `secrets` (`src/auth/infra/two_factor_codes.py`); la semilla se guarda cifrada con Fernet. |
+| 6.5.4 | L2 | Códigos con al menos 20 bits de entropía | Cumple | Los códigos de recuperación tienen 120 bits; los TOTP de 6 dígitos son la excepción del requisito. |
+| 6.5.5 | L2 | Vida definida de códigos y TOTP | Cumple | Pasos de 30 s con un paso de tolerancia a cada lado (como mucho 90 s); los códigos de recuperación valen hasta usarse o pedir otros. |
 | 6.6.1 | L2 | OTP por SMS solo si el riesgo lo permite | No aplica | No se usa teléfono. |
 | 6.6.2 | L2 | Códigos fuera de banda ligados a su solicitud | No aplica | No hay autenticación fuera de banda. |
 | 6.6.3 | L2 | Límites contra fuerza bruta de códigos | No aplica | No hay autenticación fuera de banda. |
@@ -199,7 +201,7 @@ importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 
 | 7.4.3 | L2 | Opción de cerrar las otras sesiones al cambiar la contraseña | Cumple | Se cierran solas al cambiarla. |
 | 7.4.4 | L2 | Logout visible en las páginas autenticadas | Cumple | Menú de usuario de web. |
 | 7.4.5 | L2 | Los administradores pueden terminar sesiones | Cumple | `POST /api/admin/users/{id}/revoke-sessions`, auditado; botón «Cerrar sesiones» en web (S9.4). |
-| 7.5.1 | L2 | Reautenticar antes de cambiar atributos sensibles | Parcial | Piden la contraseña el cambio de contraseña y cerrar sesiones (S9.4); el paso a producción pide el RUC; el resto, con el segundo factor (S9.5). |
+| 7.5.1 | L2 | Reautenticar antes de cambiar atributos sensibles | Parcial | Piden la contraseña el cambio de contraseña y cerrar sesiones (S9.4); activar el segundo factor, la contraseña; desactivarlo o pedir códigos de recuperación nuevos, la contraseña y un código (S9.5); el paso a producción pide el RUC. Falta: el cambio de contraseña no pide el código a quien tiene segundo factor (pendiente de S9.5). |
 | 7.5.2 | L2 | El usuario ve y cierra sus sesiones activas | Cumple | «Sesiones activas» en web (`GET /api/auth/sessions`); cerrar una o las demás pide la contraseña (S9.4). |
 | 7.6.1 | L2 | Vida de sesión entre RP e IdP | No aplica | No hay federación. |
 | 7.6.2 | L2 | Crear sesión requiere una acción del usuario | Cumple | Solo el login crea sesiones. |
@@ -239,7 +241,7 @@ importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 
 | 10.3.1 | L2 | El servidor de recursos acepta solo su audiencia | Cumple | Ver 9.2.3; los tokens de integración llevan las audiencias de core e invoicing. |
 | 10.3.2 | L2 | Decisiones por los claims de autorización delegada | Cumple | Scopes acotados al cliente vigente y al plan (`require_scope`). |
 | 10.3.3 | L2 | Usuario único por iss + sub | Cumple | `sub` es el id del usuario o `client:<id>`; un solo emisor. |
-| 10.3.4 | L2 | Fuerza de autenticación del token | No aplica | No se exige fuerza por ruta (hasta S9.5). |
+| 10.3.4 | L2 | Fuerza de autenticación del token | No aplica | No se exige fuerza por ruta: el segundo factor se pide en el login (S9.5) y los tokens no llevan `acr` ni `amr`. |
 | 10.4.1 | L1 | Redirect URIs exactas y registradas | No aplica | Solo client credentials: no hay redirecciones. |
 | 10.4.2 | L1 | Código de autorización de un solo uso | No aplica | Sin code flow. |
 | 10.4.3 | L1 | Código de autorización de vida corta | No aplica | Sin code flow. |
@@ -272,13 +274,13 @@ importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 
 | 11.2.2 | L2 | Agilidad criptográfica | Parcial | `kid` en JWT y varias llaves Fernet; el cifrado de certificados solo tiene prefijo `v1:`. |
 | 11.2.3 | L2 | Al menos 128 bits de seguridad | Parcial | Ed25519, AES-256-GCM, Fernet; los certificados de firma de las CA son RSA 2048 (112 bits), fuera de nuestro control (S-43). |
 | 11.3.1 | L1 | Sin modos ECB ni relleno débil | Parcial | Sin ECB; la firma XAdES usa RSA PKCS#1 v1.5 con SHA-1 porque el SRI lo exige (S-43). |
-| 11.3.2 | L1 | Solo cifrados aprobados (AES-GCM) | Cumple | AES-256-GCM (certificados), Fernet (secretos de webhooks), AES-256-CBC de pgBackRest y rclone crypt en los respaldos. |
+| 11.3.2 | L1 | Solo cifrados aprobados (AES-GCM) | Cumple | AES-256-GCM (certificados), Fernet (secretos de webhooks y semillas TOTP, S9.5), AES-256-CBC de pgBackRest y rclone crypt en los respaldos. |
 | 11.3.3 | L2 | Cifrado autenticado | Cumple | GCM y Fernet (encrypt-then-MAC); pgBackRest verifica sumas de cada archivo. |
-| 11.4.1 | L1 | Solo funciones hash aprobadas | Parcial | SHA-256 en general; SHA-1 en XAdES por exigencia del SRI (S-43). |
+| 11.4.1 | L1 | Solo funciones hash aprobadas | Parcial | SHA-256 en general; SHA-1 en XAdES por exigencia del SRI (S-43). El TOTP usa HMAC-SHA1 (RFC 6238, lo que entienden todas las apps): HMAC-SHA1 sigue aprobado para HMAC. |
 | 11.4.2 | L2 | Contraseñas con una función de hash costosa | Cumple | bcrypt (`password_hasher.py`). |
 | 11.4.3 | L2 | Hash resistente a colisiones en firmas | No cumple | La firma XAdES-BES usa SHA-1: riesgo aceptado, lo exige el SRI (S-43). |
 | 11.4.4 | L2 | Derivar llaves de contraseñas con estiramiento | Cumple | PKCS#12 de las CA (con topes desde S9.3) y la passphrase de pgBackRest. |
-| 11.5.1 | L2 | Valores no adivinables con CSPRNG | Cumple | `secrets`, `crypto.randomBytes`/`randomInt` (ids XAdES desde S9.3, S-16). |
+| 11.5.1 | L2 | Valores no adivinables con CSPRNG | Cumple | `secrets`, `crypto.randomBytes`/`randomInt` (ids XAdES desde S9.3, S-16; semillas TOTP y códigos de recuperación desde S9.5). |
 | 11.6.1 | L2 | Algoritmos aprobados para generar llaves y firmar | Cumple | Ed25519 para JWT; RSA de los certificados de las CA para XAdES. |
 
 ## V12. Comunicación segura
@@ -357,7 +359,7 @@ importante, 6.3.3 (segundo factor), va en S9.5, antes del piloto. 11.4.3 (SHA-1 
 | 16.2.5 | L2 | Registrar datos sensibles según su nivel | Cumple | `redact_sensitive` y `scrubMessage` (S8.7); el log del borde ya no guarda la query (S-12). |
 | 16.3.1 | L2 | Registrar toda autenticación, exitosa o no | Cumple | Logs del comando de login, `login_failures` y `faclab.auth.login.attempts`. |
 | 16.3.2 | L2 | Registrar los intentos de autorización fallidos | Cumple | Los 403 se registran como WARN con su código. |
-| 16.3.3 | L2 | Registrar eventos de seguridad e intentos de evasión | Parcial | Bitácora de 71 acciones en core; invoicing solo registra quién pasó a producción (S-26). |
+| 16.3.3 | L2 | Registrar eventos de seguridad e intentos de evasión | Parcial | Bitácora de 73 acciones en core (S9.5 suma `user.two_factor_reset`); invoicing solo registra quién pasó a producción (S-26). |
 | 16.3.4 | L2 | Registrar errores inesperados y fallas de controles | Cumple | ERROR con el tipo y el traceback; reintentos y mensajes fallidos con su evento. |
 | 16.4.1 | L2 | Codificar los datos contra inyección en logs | Cumple | Logs JSON, que escapan los saltos de línea. |
 | 16.4.2 | L2 | Logs protegidos de acceso y cambios | Parcial | La bitácora es append-only; los logs de Docker solo los lee root, sin protección contra cambios. |

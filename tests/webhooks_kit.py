@@ -14,6 +14,7 @@ from src.integrations.domain.entities import IntegrationClient
 from src.integrations.infra.mappers import IntegrationClientMapper
 from src.integrations.infra.models import IntegrationClientModel
 from src.integrations.infra.repositories import SqlAlchemyIntegrationClientRepository
+from src.shared.infra.secrets import FernetSecretBox
 from src.webhooks.app.commands.endpoints import (
     CreateWebhookEndpointCommand,
     CreateWebhookEndpointCommandHandler,
@@ -61,7 +62,6 @@ from src.webhooks.infra.repositories import (
     SqlAlchemyWebhookEndpointRepository,
     SqlAlchemyWebhookQueue,
 )
-from src.webhooks.infra.secrets import FernetSecretBox
 from src.webhooks.infra.urls import DnsUrlGuard
 from tests.audit import FakeAuditTrail
 from tests.plans import FakePlanLimits

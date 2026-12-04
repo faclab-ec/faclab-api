@@ -26,5 +26,12 @@ def get_user(users: UserRepository, user_id: int) -> User:
     return user
 
 
-def member_dict(user: User, membership: Membership) -> dict:
-    return TenantMember(user=user, membership=membership).dict()
+def member_dict(
+    user: User, membership: Membership, users: UserRepository | None = None
+) -> dict:
+    """The user as the users' routes answer it; with `users`, whether the user
+    has the second factor on is read too (a new user never has it)"""
+    two_factor = users is not None and users.has_two_factor(user.require_id())
+    return TenantMember(
+        user=user, membership=membership, two_factor_enabled=two_factor
+    ).dict()

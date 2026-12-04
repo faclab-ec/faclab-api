@@ -10,9 +10,15 @@ from src.auth.app.commands.select_tenant import (
 )
 from src.auth.app.services.token_service import TokenClaims, TokenPair
 from src.auth.domain.entities import AuthSession, Role, SessionPolicy, User
-from src.auth.domain.exceptions import InvalidTokenError, TenantAccessDeniedError
+from src.auth.domain.exceptions import (
+    InvalidTokenError,
+    TenantAccessDeniedError,
+    TwoFactorRequiredError,
+)
+from src.auth.domain.two_factor import TwoFactor, TwoFactorPolicy
 from src.tenancy.app.types import TenantAccess
 from src.tenancy.domain.entities import Membership, Tenant
+from tests.two_factor import InMemoryTwoFactors
 
 CURRENT = Tenant(ruc="1799999990001", legal_name="Empresa A")
 OTHER = Tenant(ruc="0999999999001", legal_name="Empresa B")
@@ -51,7 +57,14 @@ def _current(**overrides) -> AuthSession:
     return AuthSession(**defaults)
 
 
-def _handler(claims=None, user=None, access=ACCESS, current=None):
+def _handler(
+    claims=None,
+    user=None,
+    access=ACCESS,
+    current=None,
+    policy=TwoFactorPolicy(),
+    two_factors=None,
+):
     repo = MagicMock()
     repo.get_by_id.return_value = user if user is not None else _user()
     session_repo = MagicMock()
@@ -73,7 +86,13 @@ def _handler(claims=None, user=None, access=ACCESS, current=None):
         access_token="a", refresh_token="r", expires_in=900
     )
     handler = SelectTenantCommandHandler(
-        repo, session_repo, memberships, token_service, SessionPolicy()
+        repo,
+        session_repo,
+        memberships,
+        token_service,
+        SessionPolicy(),
+        policy,
+        two_factors if two_factors is not None else InMemoryTwoFactors(),
     )
     return handler, session_repo, memberships, token_service
 
@@ -167,3 +186,67 @@ def test_a_blocked_account_cannot_select_a_tenant():
     with pytest.raises(InvalidTokenError):
         handler.handle(SelectTenantCommand(tenant_id=OTHER.id, token="sel"))
     session_repo.create.assert_not_called()
+
+
+# Second factor (S9.5)
+
+ADMIN_ACCESS = TenantAccess(
+    tenant=OTHER,
+    membership=Membership(tenant_id=OTHER.id, user_id=1, role=Role.ADMIN, id=4),
+)
+
+
+@pytest.mark.parametrize("typ", ["selection", "access"])
+def test_an_admin_of_that_tenant_without_the_second_factor_does_not_enter(typ):
+    current = _current()
+    handler, session_repo, _, _ = _handler(
+        claims=_claims(typ=typ, sid=7), access=ADMIN_ACCESS, current=current
+    )
+
+    with pytest.raises(TwoFactorRequiredError) as exc:
+        handler.handle(SelectTenantCommand(tenant_id=OTHER.id, token="t"))
+
+    assert exc.value.error_code == "TWO_FACTOR_REQUIRED"
+    session_repo.create.assert_not_called()
+    # The current session goes on: the user turns the factor on from there
+    assert current.revoked_at is None
+    session_repo.update.assert_not_called()
+
+
+def test_with_the_second_factor_on_the_admin_enters():
+    two_factors = InMemoryTwoFactors()
+    two_factors.save(
+        TwoFactor(user_id=1, secret_ciphertext="x", enabled_at=datetime(2026, 1, 1))
+    )
+    handler, session_repo, _, _ = _handler(access=ADMIN_ACCESS, two_factors=two_factors)
+
+    handler.handle(SelectTenantCommand(tenant_id=OTHER.id, token="sel"))
+
+    session_repo.create.assert_called_once()
+
+
+def test_a_pending_factor_is_not_enough():
+    two_factors = InMemoryTwoFactors()
+    two_factors.save(TwoFactor(user_id=1, secret_ciphertext="x"))
+    handler, *_ = _handler(access=ADMIN_ACCESS, two_factors=two_factors)
+
+    with pytest.raises(TwoFactorRequiredError):
+        handler.handle(SelectTenantCommand(tenant_id=OTHER.id, token="sel"))
+
+
+def test_a_role_that_does_not_require_it_enters_without_it():
+    handler, session_repo, *_ = _handler(access=ACCESS)
+
+    handler.handle(SelectTenantCommand(tenant_id=OTHER.id, token="sel"))
+
+    session_repo.create.assert_called_once()
+
+
+def test_switched_off_nobody_is_asked_for_it():
+    handler, session_repo, *_ = _handler(
+        access=ADMIN_ACCESS, policy=TwoFactorPolicy(enabled=False)
+    )
+
+    handler.handle(SelectTenantCommand(tenant_id=OTHER.id, token="sel"))
+
+    session_repo.create.assert_called_once()

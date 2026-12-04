@@ -36,6 +36,7 @@ from tests.integration.postgres.api import (
     make_warehouse,
     unit_id,
 )
+from tests.two_factor import totp_code
 
 INSUFFICIENT_PRIVILEGE = "42501"
 REQUEST_ID = "X-Request-Id"
@@ -727,6 +728,30 @@ def _user_sessions_revoked(w):
     return user["id"]
 
 
+def _user_two_factor_reset(w):
+    """The cashier turns the second factor on from their account and loses
+    the phone (S9.5)"""
+    user = _user(w)
+    login = w.admin.api.client.post(
+        "/api/auth/login",
+        json={"username": "nuevo", "password": "Granos-de-Cafe-2026"},
+    )
+    me = {"Authorization": f"Bearer {login.json()['data']['accessToken']}"}
+    setup = w.admin.api.client.post(
+        "/api/auth/two-factor/setup",
+        json={"password": "Granos-de-Cafe-2026"},
+        headers=me,
+    )
+    enabled = w.admin.api.client.post(
+        "/api/auth/two-factor/enable",
+        json={"code": totp_code(setup.json()["data"]["secret"])},
+        headers=me,
+    )
+    assert enabled.status_code == 200, enabled.text
+    w.send(w.admin, "POST", f"/api/admin/users/{user['id']}/reset-two-factor")
+    return user["id"]
+
+
 def _branch_created(w):
     body = {"establishmentCode": "002", "name": "Norte"}
     return w.send(w.admin, "POST", "/api/admin/branches", body)["id"]
@@ -926,6 +951,7 @@ SCENARIOS: dict[AuditAction, Callable[[World], int]] = {
     AuditAction.USER_DEACTIVATED: _user_deactivated,
     AuditAction.USER_PASSWORD_RESET: _user_password_reset,
     AuditAction.USER_SESSIONS_REVOKED: _user_sessions_revoked,
+    AuditAction.USER_TWO_FACTOR_RESET: _user_two_factor_reset,
     AuditAction.BRANCH_CREATED: _branch_created,
     AuditAction.BRANCH_UPDATED: _branch_updated,
     AuditAction.BRANCH_DELETED: _branch_deleted,

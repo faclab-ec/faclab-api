@@ -4,6 +4,7 @@ from uuid import UUID
 
 from src.auth.app.types import TenantMember
 from src.auth.domain.entities import AuthSession, LoginFailure, Role, User
+from src.auth.domain.two_factor import TwoFactor
 from src.shared.app.repositories import Repository
 
 
@@ -15,6 +16,10 @@ class UserRepository(Repository[User]):
     @abstractmethod
     def get_member(self, tenant_id: UUID, user_id: int) -> TenantMember | None:
         """The user with its membership in the tenant, active or not"""
+
+    @abstractmethod
+    def has_two_factor(self, user_id: int) -> bool:
+        """Whether the user turned the second factor on (S9.5)"""
 
     @abstractmethod
     def paginate_members(
@@ -94,3 +99,35 @@ class LoginFailureRepository(ABC):
     @abstractmethod
     def purge_before(self, before: datetime) -> None:
         """Delete failures too old to matter for any lockout"""
+
+
+class TwoFactorRepository(ABC):
+    """The users' second factor and recovery codes (S9.5)"""
+
+    @abstractmethod
+    def get(self, user_id: int) -> TwoFactor | None:
+        """The user's factor, enabled or pending, without locking it"""
+
+    @abstractmethod
+    def get_for_update(self, user_id: int) -> TwoFactor | None:
+        """The user's factor locked until the transaction ends, so two requests
+        with the same code take turns and only one is accepted"""
+
+    @abstractmethod
+    def save(self, factor: TwoFactor) -> TwoFactor:
+        """Insert it (replacing a pending one of the user) or update it"""
+
+    @abstractmethod
+    def delete_for_user(self, user_id: int) -> bool:
+        """Remove the factor and the recovery codes; whether there was one"""
+
+    @abstractmethod
+    def replace_codes(self, user_id: int, code_hashes: list[str]) -> None:
+        """The user's recovery codes become these: the old ones stop working"""
+
+    @abstractmethod
+    def use_code(self, user_id: int, code_hash: str, at: datetime) -> bool:
+        """Marks that unused code as used; whether there was one"""
+
+    @abstractmethod
+    def unused_count(self, user_id: int) -> int: ...

@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from src.auth.infra.signing_keys import development_key
-from src.webhooks.infra.secrets import DEVELOPMENT_KEY
+from src.shared.infra.secrets import DEVELOPMENT_KEY
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -187,14 +187,16 @@ def test_the_production_api_refuses_a_bad_signing_key(tmp_path, key, message):
     assert "PRIVATE KEY-----" not in result.stderr
 
 
-def test_without_webhooks_production_needs_no_encryption_key():
+def test_production_needs_the_encryption_key_even_without_webhooks():
+    # The TOTP seeds are encrypted with it too (S9.5)
     deployed = {k: v for k, v in DEPLOYED.items() if k != "SECRET_ENCRYPTION_KEYS"}
 
     result = _run(
         _PRINT_CONFIG, ENVIRONMENT="production", WEBHOOKS_ENABLED="false", **deployed
     )
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode != 0
+    assert "SECRET_ENCRYPTION_KEYS or SECRET_ENCRYPTION_KEYS_FILE" in result.stderr
 
 
 def test_production_refuses_webhooks_towards_private_addresses():
