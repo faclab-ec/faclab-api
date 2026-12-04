@@ -36,9 +36,13 @@ ERROR_CODE_TO_STATUS = {
     # No token, or one of a session that ended (S9.4)
     "AUTHENTICATION_REQUIRED": 401,
     "SESSION_ENDED": 401,
+    # A wrong, expired or already used second-factor code (S9.5)
+    "INVALID_TWO_FACTOR_CODE": 401,
     "AUTH_UNAVAILABLE": 503,
     "PERMISSION_DENIED": 403,
     "PASSWORD_CHANGE_REQUIRED": 403,
+    # A session in a tenant whose role requires the second factor (S9.5)
+    "TWO_FACTOR_REQUIRED": 403,
     "NO_ACTIVE_TENANT": 403,
     "TENANT_ACCESS_DENIED": 403,
     "BRANCH_ACCESS_DENIED": 403,

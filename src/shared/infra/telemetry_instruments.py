@@ -181,15 +181,16 @@ db_connection_count = _meter.create_observable_up_down_counter(
 
 # --- Auth ----------------------------------------------------------------------
 
-LOGIN_RESULTS = ("success", "invalid", "locked", "no_tenant")
+LOGIN_RESULTS = ("success", "challenged", "invalid", "locked", "no_tenant")
 
 login_attempts = _meter.create_counter(
     "faclab.auth.login.attempts",
     unit="{attempt}",
     description=(
-        "Login attempts by result: success, invalid (wrong username or "
-        "password), locked (refused by the lockout) or no_tenant (right "
-        "password, no active tenant)"
+        "Login attempts by result: success, challenged (right password, the "
+        "second factor comes next; S9.5), invalid (wrong username, password "
+        "or second-factor code), locked (refused by the lockout) or no_tenant "
+        "(right password, no active tenant)"
     ),
 )
 

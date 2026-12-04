@@ -59,4 +59,4 @@ class UpdateUserProfileCommandHandler(CommandHandler[UpdateUserProfileCommand, d
             before=before,
             after={"full_name": user.full_name},
         )
-        return member_dict(user, membership)
+        return member_dict(user, membership, self.repo)

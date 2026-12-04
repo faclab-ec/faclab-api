@@ -24,6 +24,9 @@ PLATFORM_TABLES = {
     "plans",
     # Who may log into the platform console (S8.5)
     "platform_operators",
+    # A user's second factor and recovery codes: users are global (S9.5)
+    "user_two_factor",
+    "user_recovery_codes",
 }
 # They carry their tenant, but auth, provisioning and the outbox relay read them
 # across tenants, so the base repository doesn't filter them

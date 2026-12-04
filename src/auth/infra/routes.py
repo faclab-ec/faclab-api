@@ -5,7 +5,7 @@ from src.auth.app.commands.change_password import (
     ChangePasswordCommand,
     ChangePasswordCommandHandler,
 )
-from src.auth.app.commands.login import LoginCommand, LoginCommandHandler
+from src.auth.app.commands.login import LoginCommand, LoginCommandHandler, LoginResult
 from src.auth.app.commands.logout import LogoutCommand, LogoutCommandHandler
 from src.auth.app.commands.my_sessions import (
     ListMySessionsQuery,
@@ -22,10 +22,31 @@ from src.auth.app.commands.select_tenant import (
     SelectTenantCommandHandler,
 )
 from src.auth.app.commands.sessions import OpenedSession
+from src.auth.app.commands.two_factor import (
+    DisableTwoFactorCommand,
+    DisableTwoFactorCommandHandler,
+    EnableTwoFactorCommand,
+    EnableTwoFactorCommandHandler,
+    GetMyTwoFactorQuery,
+    GetMyTwoFactorQueryHandler,
+    RegenerateRecoveryCodesCommand,
+    RegenerateRecoveryCodesCommandHandler,
+    StartTwoFactorSetupCommand,
+    StartTwoFactorSetupCommandHandler,
+)
+from src.auth.app.commands.two_factor_login import (
+    EnrollTwoFactorLoginCommand,
+    EnrollTwoFactorLoginCommandHandler,
+    StartTwoFactorEnrollmentCommand,
+    StartTwoFactorEnrollmentCommandHandler,
+    VerifyTwoFactorLoginCommand,
+    VerifyTwoFactorLoginCommandHandler,
+)
 from src.auth.app.queries.get_my_tenants import (
     GetMyTenantsQuery,
     GetMyTenantsQueryHandler,
 )
+from src.auth.app.services.two_factor import TwoFactorSetup
 from src.auth.domain.entities import AuthenticatedUser
 from src.auth.domain.exceptions import InvalidTokenError
 from src.auth.infra.cookies import (
@@ -39,7 +60,9 @@ from src.auth.infra.validators import (
     AuthenticatedUserResponse,
     BranchAccessResponse,
     ChangePasswordRequest,
+    EnrolledLoginResponse,
     LoginRequest,
+    RecoveryCodesResponse,
     RevokedSessionsResponse,
     RevokeSessionsRequest,
     SelectTenantRequest,
@@ -48,6 +71,13 @@ from src.auth.infra.validators import (
     TenantResponse,
     TenantSelectionResponse,
     TokenPairResponse,
+    TwoFactorChallengeResponse,
+    TwoFactorCodeRequest,
+    TwoFactorEnrollRequest,
+    TwoFactorPasswordRequest,
+    TwoFactorReauthRequest,
+    TwoFactorSetupResponse,
+    TwoFactorStatusResponse,
 )
 from src.organization.app.queries.branch import (
     GetAccessibleBranchesQuery,
@@ -76,7 +106,9 @@ class AuthRouter:
     def _setup_routes(self):
         self.router.post(
             "/login",
-            response_model=DataResponse[TokenPairResponse | TenantSelectionResponse],
+            response_model=DataResponse[
+                TokenPairResponse | TenantSelectionResponse | TwoFactorChallengeResponse
+            ],
             summary="Login with username and password",
             description=(
                 "A user with one active tenant gets the access token and the "
@@ -84,12 +116,49 @@ class AuthRouter:
                 "`__Secure-faclab_refresh` cookie (`faclab_refresh` without "
                 "HTTPS; Path=/api/auth). A user with several gets a "
                 "`selectionToken` and the `tenants` to choose from with "
-                "`POST /api/auth/select-tenant`. Without an active tenant: "
-                "`NO_ACTIVE_TENANT` (403). Too many failures lock the username or "
-                "the client IP: `LOGIN_LOCKED` (429)."
+                "`POST /api/auth/select-tenant`. A user with the second factor "
+                "on, or who must have it (S9.5), gets a `twoFactorToken` and its "
+                "`step` instead: the login goes on in "
+                "`/api/auth/login/two-factor`. Without an active tenant: "
+                "`NO_ACTIVE_TENANT` (403). Too many failures (passwords and "
+                "codes) lock the username or the client IP: `LOGIN_LOCKED` (429)."
             ),
             responses=RESPONSES_COMMAND,
         )(self.login)
+        self.router.post(
+            "/login/two-factor",
+            response_model=DataResponse[TokenPairResponse | TenantSelectionResponse],
+            summary="Second step of the login: a code of the app or a recovery code",
+            description=(
+                "With the login's `twoFactorToken` (`step` `verify`) as "
+                "`Authorization: Bearer`. Answers like a login without the second "
+                "factor. A wrong, used or expired code: `INVALID_TWO_FACTOR_CODE` "
+                "(401), and it counts toward the lockout like a wrong password."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.login_two_factor)
+        self.router.post(
+            "/login/two-factor/setup",
+            response_model=DataResponse[TwoFactorSetupResponse],
+            summary="Set the second factor up during the login",
+            description=(
+                "With the login's `twoFactorToken` (`step` `enroll`): the seed "
+                "and its QR for the authenticator app. Asking again replaces the "
+                "seed not confirmed yet."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.login_two_factor_setup)
+        self.router.post(
+            "/login/two-factor/enroll",
+            response_model=DataResponse[EnrolledLoginResponse],
+            summary="Turn the second factor on with its first code and log in",
+            description=(
+                "With the login's `twoFactorToken` (`step` `enroll`) and a code "
+                "of the app just set up: the recovery codes, shown once, and the "
+                "login (`login`, as `POST /api/auth/login` answers it)."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.login_two_factor_enroll)
         self.router.post(
             "/select-tenant",
             response_model=DataResponse[TokenPairResponse],
@@ -176,6 +245,54 @@ class AuthRouter:
             ),
             responses=RESPONSES_COMMAND,
         )(self.revoke_session)
+        self.router.get(
+            "/two-factor",
+            response_model=DataResponse[TwoFactorStatusResponse],
+            summary="The current user's second factor",
+            responses=RESPONSES_QUERY,
+        )(self.two_factor_status)
+        self.router.post(
+            "/two-factor/setup",
+            response_model=DataResponse[TwoFactorSetupResponse],
+            summary="Start setting the second factor up",
+            description=(
+                "Asks for the password again (`INVALID_CREDENTIALS`, 401). "
+                "Answers the seed and its QR; nothing changes until "
+                "`/two-factor/enable` confirms it. Already on: "
+                "`TWO_FACTOR_ALREADY_ENABLED` (409)."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.two_factor_setup)
+        self.router.post(
+            "/two-factor/enable",
+            response_model=DataResponse[RecoveryCodesResponse],
+            summary="Turn the second factor on with a code of the app",
+            description=(
+                "Answers the recovery codes, shown once. A wrong code: "
+                "`INVALID_TWO_FACTOR_CODE` (401); without a setup started: "
+                "`TWO_FACTOR_SETUP_REQUIRED` (409)."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.two_factor_enable)
+        self.router.post(
+            "/two-factor/recovery-codes",
+            response_model=DataResponse[RecoveryCodesResponse],
+            summary="New recovery codes; the previous ones stop working",
+            description=(
+                "Asks for the password and a code of the app or a recovery code."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.two_factor_recovery_codes)
+        self.router.post(
+            "/two-factor/disable",
+            status_code=204,
+            summary="Turn the second factor off",
+            description=(
+                "Asks for the password and a code of the app or a recovery code. "
+                "Who must have it is asked to set it up again at the next login."
+            ),
+            responses=RESPONSES_COMMAND,
+        )(self.two_factor_disable)
 
     def login(
         self,
@@ -185,7 +302,7 @@ class AuthRouter:
         response: Response,
         meta: Meta = Depends(get_meta),
     ) -> DataResponse[TokenPairResponse | TenantSelectionResponse]:
-        with login_attempt():
+        with login_attempt() as attempt:
             result = handler.handle(
                 LoginCommand(
                     username=credentials.username,
@@ -194,20 +311,71 @@ class AuthRouter:
                     user_agent=request.headers.get("user-agent"),
                 )
             )
-        if result.session is not None:
-            return DataResponse(data=_session(response, result.session), meta=meta)
-        if result.selection is None:
-            raise RuntimeError("login returned neither a session nor a selection")
+            if result.two_factor is not None:
+                attempt.challenged()
+        if result.two_factor is not None:
+            return DataResponse(
+                data=TwoFactorChallengeResponse(
+                    two_factor_token=result.two_factor.token,
+                    expires_in=result.two_factor.expires_in,
+                    step=result.two_factor.step,
+                ),
+                meta=meta,
+            )
+        return DataResponse(data=_logged_in(response, result), meta=meta)
+
+    def login_two_factor(
+        self,
+        handler: Injected[VerifyTwoFactorLoginCommandHandler],
+        body: TwoFactorCodeRequest,
+        request: Request,
+        response: Response,
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[TokenPairResponse | TenantSelectionResponse]:
+        token = _bearer(request)
+        with login_attempt():
+            result = handler.handle(
+                VerifyTwoFactorLoginCommand(
+                    token=token,
+                    code=body.code,
+                    recovery_code=body.recovery_code,
+                    ip_address=_client_ip(request),
+                    user_agent=request.headers.get("user-agent"),
+                )
+            )
+        return DataResponse(data=_logged_in(response, result), meta=meta)
+
+    def login_two_factor_setup(
+        self,
+        handler: Injected[StartTwoFactorEnrollmentCommandHandler],
+        request: Request,
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[TwoFactorSetupResponse]:
+        setup = handler.handle(StartTwoFactorEnrollmentCommand(token=_bearer(request)))
+        return DataResponse(data=_setup(setup), meta=meta)
+
+    def login_two_factor_enroll(
+        self,
+        handler: Injected[EnrollTwoFactorLoginCommandHandler],
+        body: TwoFactorEnrollRequest,
+        request: Request,
+        response: Response,
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[EnrolledLoginResponse]:
+        token = _bearer(request)
+        with login_attempt():
+            result = handler.handle(
+                EnrollTwoFactorLoginCommand(
+                    token=token,
+                    code=body.code,
+                    ip_address=_client_ip(request),
+                    user_agent=request.headers.get("user-agent"),
+                )
+            )
         return DataResponse(
-            data=TenantSelectionResponse(
-                selection_token=result.selection.token,
-                expires_in=result.selection.expires_in,
-                tenants=[
-                    TenantAccessResponse.model_validate(
-                        {**access.tenant.dict(), "role": access.membership.role}
-                    )
-                    for access in result.tenants
-                ],
+            data=EnrolledLoginResponse(
+                recovery_codes=result.recovery_codes,
+                login=_logged_in(response, result.login),
             ),
             meta=meta,
         )
@@ -220,14 +388,10 @@ class AuthRouter:
         response: Response,
         meta: Meta = Depends(get_meta),
     ) -> DataResponse[TokenPairResponse]:
-        header = request.headers.get("authorization") or ""
-        scheme, _, token = header.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise InvalidTokenError("no token; log in again")
         session = handler.handle(
             SelectTenantCommand(
                 tenant_id=body.tenant_id,
-                token=token.strip(),
+                token=_bearer(request),
                 ip_address=_client_ip(request),
                 user_agent=request.headers.get("user-agent"),
             )
@@ -369,6 +533,116 @@ class AuthRouter:
         return DataResponse(
             data=RevokedSessionsResponse(revoked=result.revoked), meta=meta
         )
+
+    def two_factor_status(
+        self,
+        handler: Injected[GetMyTwoFactorQueryHandler],
+        user: AuthenticatedUser = Depends(get_current_user),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[TwoFactorStatusResponse]:
+        status = handler.handle(GetMyTwoFactorQuery(user_id=user.id))
+        return DataResponse(
+            data=TwoFactorStatusResponse.model_validate(status), meta=meta
+        )
+
+    def two_factor_setup(
+        self,
+        handler: Injected[StartTwoFactorSetupCommandHandler],
+        body: TwoFactorPasswordRequest,
+        user: AuthenticatedUser = Depends(get_current_user),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[TwoFactorSetupResponse]:
+        setup = handler.handle(
+            StartTwoFactorSetupCommand(user_id=user.id, password=body.password)
+        )
+        return DataResponse(data=_setup(setup), meta=meta)
+
+    def two_factor_enable(
+        self,
+        handler: Injected[EnableTwoFactorCommandHandler],
+        body: TwoFactorEnrollRequest,
+        request: Request,
+        user: AuthenticatedUser = Depends(get_current_user),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[RecoveryCodesResponse]:
+        codes = handler.handle(
+            EnableTwoFactorCommand(
+                user_id=user.id, code=body.code, ip_address=_client_ip(request)
+            )
+        )
+        return DataResponse(data=RecoveryCodesResponse(recovery_codes=codes), meta=meta)
+
+    def two_factor_recovery_codes(
+        self,
+        handler: Injected[RegenerateRecoveryCodesCommandHandler],
+        body: TwoFactorReauthRequest,
+        request: Request,
+        user: AuthenticatedUser = Depends(get_current_user),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[RecoveryCodesResponse]:
+        codes = handler.handle(
+            RegenerateRecoveryCodesCommand(
+                user_id=user.id,
+                password=body.password,
+                code=body.code,
+                recovery_code=body.recovery_code,
+                ip_address=_client_ip(request),
+            )
+        )
+        return DataResponse(data=RecoveryCodesResponse(recovery_codes=codes), meta=meta)
+
+    def two_factor_disable(
+        self,
+        handler: Injected[DisableTwoFactorCommandHandler],
+        body: TwoFactorReauthRequest,
+        request: Request,
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> None:
+        handler.handle(
+            DisableTwoFactorCommand(
+                user_id=user.id,
+                password=body.password,
+                code=body.code,
+                recovery_code=body.recovery_code,
+                ip_address=_client_ip(request),
+            )
+        )
+
+
+def _bearer(request: Request) -> str:
+    """The token these public routes take as `Authorization: Bearer`: the
+    login's selection or second-factor token, or an access token"""
+    header = request.headers.get("authorization") or ""
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise InvalidTokenError("no token; log in again")
+    return token.strip()
+
+
+def _logged_in(
+    response: Response, result: LoginResult
+) -> TokenPairResponse | TenantSelectionResponse:
+    """A login with every factor checked: the session, or the tenants to choose"""
+    if result.session is not None:
+        return _session(response, result.session)
+    if result.selection is None:
+        raise RuntimeError("login returned neither a session nor a selection")
+    return TenantSelectionResponse(
+        selection_token=result.selection.token,
+        expires_in=result.selection.expires_in,
+        tenants=[
+            TenantAccessResponse.model_validate(
+                {**access.tenant.dict(), "role": access.membership.role}
+            )
+            for access in result.tenants
+        ],
+    )
+
+
+def _setup(setup: TwoFactorSetup) -> TwoFactorSetupResponse:
+    return TwoFactorSetupResponse(
+        secret=setup.secret, otpauth_uri=setup.otpauth_uri, qr_svg=setup.qr_svg
+    )
 
 
 def _client_ip(request: Request) -> str | None:

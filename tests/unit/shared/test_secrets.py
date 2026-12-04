@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 
-from src.webhooks.infra.secrets import DEVELOPMENT_KEY, FernetSecretBox
+from src.shared.infra.secrets import DEVELOPMENT_KEY, FernetSecretBox
 
 
 def _config(environment="production", keys="", path=""):

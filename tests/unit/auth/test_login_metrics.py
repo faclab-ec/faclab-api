@@ -4,6 +4,7 @@ import pytest
 
 from src.auth.domain.exceptions import (
     InvalidTokenError,
+    InvalidTwoFactorCodeError,
     LoginFailedError,
     LoginLockedError,
     NoActiveTenantError,
@@ -30,8 +31,16 @@ def test_each_answer_is_counted_by_result(recorded_metrics):
             raise error
     with pytest.raises(NoActiveTenantError), login_attempt():
         raise NoActiveTenantError()
+    # S9.5: the password was right and the code comes next; a wrong code is a
+    # failed attempt like a wrong password, so the brute-force alert sees it
+    with login_attempt() as attempt:
+        attempt.challenged()
+    with pytest.raises(InvalidTwoFactorCodeError), login_attempt():
+        raise InvalidTwoFactorCodeError()
 
     assert _results(recorded_metrics) == [
+        "challenged",
+        "invalid",
         "invalid",
         "invalid",
         "locked",

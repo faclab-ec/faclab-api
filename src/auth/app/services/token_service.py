@@ -6,9 +6,10 @@ from uuid import UUID
 
 from src.auth.domain.entities import User
 from src.auth.domain.scopes import Scope
+from src.auth.domain.two_factor import TwoFactorContext, TwoFactorStep
 from src.tenancy.domain.entities import Membership
 
-TokenType = Literal["access", "refresh", "selection", "platform"]
+TokenType = Literal["access", "refresh", "selection", "platform", "two_factor"]
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,25 @@ class SelectionToken:
 
     token: str
     expires_in: int
+
+
+@dataclass(frozen=True)
+class TwoFactorToken:
+    """Proves the password was right; only good for the second factor's step
+    (S9.5): the code, or the enrollment, of that context"""
+
+    token: str
+    expires_in: int
+    step: TwoFactorStep
+
+
+@dataclass(frozen=True)
+class TwoFactorClaims:
+    sub: int
+    username: str
+    context: TwoFactorContext
+    step: TwoFactorStep
+    must_change_password: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,6 +143,20 @@ class TokenService(ABC):
     def issue_selection(self, user: User) -> SelectionToken:
         """Short-lived token of a user with several tenants, exchanged for a
         pair in POST /api/auth/select-tenant"""
+
+    @abstractmethod
+    def issue_two_factor(
+        self, user: User, *, context: TwoFactorContext, step: TwoFactorStep
+    ) -> TwoFactorToken:
+        """Short-lived token between the password and the second factor, for
+        this service only: no other method accepts it"""
+
+    @abstractmethod
+    def decode_two_factor(
+        self, token: str, *, context: TwoFactorContext
+    ) -> TwoFactorClaims:
+        """Raises InvalidTokenError for any other token, or one of the other
+        context"""
 
     @abstractmethod
     def decode_access(self, token: str) -> TokenClaims:

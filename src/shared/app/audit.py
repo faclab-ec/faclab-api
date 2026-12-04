@@ -73,6 +73,9 @@ class AuditAction(StrEnum):
     USER_PASSWORD_RESET = "user.password_reset"
     # An admin closed every session of the user in the tenant (S9.4)
     USER_SESSIONS_REVOKED = "user.sessions_revoked"
+    # The user's second factor was removed for a lost phone (S9.5): by an
+    # admin of the tenant, or by the platform's CLI in each of their tenants
+    USER_TWO_FACTOR_RESET = "user.two_factor_reset"
     BRANCH_CREATED = "branch.created"
     BRANCH_UPDATED = "branch.updated"
     BRANCH_DELETED = "branch.deleted"

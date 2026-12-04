@@ -15,15 +15,27 @@ from src.auth.app.repositories import (
     LoginFailureRepository,
     UserRepository,
 )
+from src.auth.app.services.lockout import is_attempt_locked
 from src.auth.app.services.password_hasher import PasswordHasher
-from src.auth.app.services.token_service import SelectionToken, TokenService
-from src.auth.domain.entities import LoginFailure, LoginLockoutPolicy, SessionPolicy
+from src.auth.app.services.token_service import (
+    SelectionToken,
+    TokenService,
+    TwoFactorToken,
+)
+from src.auth.app.services.two_factor import TwoFactorService
+from src.auth.domain.entities import (
+    LoginFailure,
+    LoginLockoutPolicy,
+    SessionPolicy,
+    User,
+)
 from src.auth.domain.events import UserLoggedIn
 from src.auth.domain.exceptions import (
     LoginFailedError,
     LoginLockedError,
     NoActiveTenantError,
 )
+from src.auth.domain.two_factor import TwoFactorContext, TwoFactorPolicy
 from src.shared.app.commands import Command, CommandHandler
 from src.shared.app.events import EventPublisher
 from src.tenancy.app.repositories import MembershipRepository
@@ -41,91 +53,56 @@ class LoginCommand(Command):
 @dataclass(frozen=True)
 class LoginResult:
     """Con una sola empresa, la sesión abierta en ella; con varias, el token
-    para elegir una y la lista"""
+    para elegir una y la lista. Si falta el segundo factor (S9.5), solo el
+    token para darlo"""
 
     session: OpenedSession | None = None
     selection: SelectionToken | None = None
     tenants: list[TenantAccess] = field(default_factory=list)
-
-
-def is_locked(
-    failures: LoginFailureRepository,
-    policy: LoginLockoutPolicy,
-    now: datetime,
-    *,
-    username: str | None = None,
-    ip_address: str | None = None,
-) -> bool:
-    """Whether that username (or client IP) is locked out by its recent failures"""
-    last = failures.last_failure_at(username=username, ip_address=ip_address)
-    if last is None or now >= last + policy.lockout:
-        return False
-    limit = (
-        policy.max_failures_per_user
-        if username is not None
-        else policy.max_failures_per_ip
-    )
-    count = failures.count_since(
-        last - policy.window, username=username, ip_address=ip_address
-    )
-    return count >= limit
+    two_factor: TwoFactorToken | None = None
 
 
 @injectable(lifetime="scoped")
-class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
+class LoginCompletion:
+    """Lo que hace un login cuando ya se comprobaron todos sus factores: limpia
+    las fallas del usuario, registra el ingreso y abre la sesión en su única
+    empresa o entrega el token para elegir una."""
+
     def __init__(
         self,
-        repo: UserRepository,
+        users: UserRepository,
         session_repo: AuthSessionRepository,
         failure_repo: LoginFailureRepository,
         memberships: MembershipRepository,
-        lockout: LoginLockoutPolicy,
         sessions: SessionPolicy,
-        hasher: PasswordHasher,
         token_service: TokenService,
         event_publisher: EventPublisher,
     ):
-        self.repo = repo
+        self.users = users
         self.session_repo = session_repo
         self.failure_repo = failure_repo
         self.memberships = memberships
-        self.lockout = lockout
         self.sessions = sessions
-        self.hasher = hasher
         self.token_service = token_service
         self.event_publisher = event_publisher
 
-    def _handle(self, command: LoginCommand) -> LoginResult:
+    def complete(
+        self,
+        user: User,
+        device: SessionDevice,
+        accesses: list[TenantAccess] | None = None,
+    ) -> LoginResult:
         now = datetime.now()
-        # While locked nothing is checked or recorded, so the lock ends on time
-        # even if the attempts keep coming
-        if self._is_locked(now, username=command.username) or (
-            command.ip_address is not None
-            and self._is_locked(now, ip_address=command.ip_address)
-        ):
-            raise LoginLockedError()
-
-        user = self.repo.get_by_username(command.username)
-        if user is None:
-            self.hasher.verify_dummy(command.password)
-            self._fail(command, now)
-        valid, new_hash = self.hasher.verify_and_update(
-            command.password, user.password_hash
-        )
-        if not valid or not user.is_active:
-            self._fail(command, now)
-        if new_hash is not None:
-            # A hash of an older scheme, replaced now that the password is known
-            user.password_hash = new_hash
-
-        # Right password, so it's not a failure; but there's nowhere to go
-        accesses = self.memberships.active_accesses(user.require_id())
+        if accesses is None:
+            accesses = self.memberships.active_accesses(user.require_id())
         if not accesses:
             raise NoActiveTenantError()
 
-        self.failure_repo.clear_for_username(command.username)
+        # Only once every factor was right: a right password alone doesn't
+        # wipe the failed codes (S9.5)
+        self.failure_repo.clear_for_username(user.username)
         user.record_login(datetime.now(UTC))
-        user = self.repo.update(user)
+        user = self.users.update(user)
 
         self.event_publisher.publish(
             UserLoggedIn(
@@ -150,25 +127,84 @@ class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
                 access.tenant,
                 now,
                 branch_ids=branch_limit(self.memberships, access.membership),
-                device=SessionDevice(
-                    user_agent=command.user_agent, ip_address=command.ip_address
-                ),
+                device=device,
             )
         )
 
-    def _is_locked(
+
+@injectable(lifetime="scoped")
+class LoginCommandHandler(CommandHandler[LoginCommand, LoginResult]):
+    """La contraseña; después, el segundo factor si el usuario lo tiene o se
+    le exige (S9.5), o el resto del login"""
+
+    def __init__(
         self,
-        now: datetime,
-        *,
-        username: str | None = None,
-        ip_address: str | None = None,
-    ) -> bool:
-        return is_locked(
-            self.failure_repo,
-            self.lockout,
-            now,
-            username=username,
-            ip_address=ip_address,
+        repo: UserRepository,
+        failure_repo: LoginFailureRepository,
+        memberships: MembershipRepository,
+        lockout: LoginLockoutPolicy,
+        hasher: PasswordHasher,
+        token_service: TokenService,
+        two_factor_policy: TwoFactorPolicy,
+        two_factor: TwoFactorService,
+        completion: LoginCompletion,
+    ):
+        self.repo = repo
+        self.failure_repo = failure_repo
+        self.memberships = memberships
+        self.lockout = lockout
+        self.hasher = hasher
+        self.token_service = token_service
+        self.two_factor_policy = two_factor_policy
+        self.two_factor = two_factor
+        self.completion = completion
+
+    def _handle(self, command: LoginCommand) -> LoginResult:
+        now = datetime.now()
+        # While locked nothing is checked or recorded, so the lock ends on time
+        # even if the attempts keep coming
+        if is_attempt_locked(
+            self.failure_repo, self.lockout, now, command.username, command.ip_address
+        ):
+            raise LoginLockedError()
+
+        user = self.repo.get_by_username(command.username)
+        if user is None:
+            self.hasher.verify_dummy(command.password)
+            self._fail(command, now)
+        valid, new_hash = self.hasher.verify_and_update(
+            command.password, user.password_hash
+        )
+        if not valid or not user.is_active:
+            self._fail(command, now)
+        if new_hash is not None:
+            # A hash of an older scheme, replaced now that the password is
+            # known: saved here, the second factor's step never sees it
+            user.password_hash = new_hash
+            user = self.repo.update(user)
+
+        # Right password, so it's not a failure; but there's nowhere to go
+        accesses = self.memberships.active_accesses(user.require_id())
+        if not accesses:
+            raise NoActiveTenantError()
+
+        step = self.two_factor_policy.asks(
+            self.two_factor.get(user.require_id()),
+            self.two_factor.required(
+                user.require_id(),
+                roles=[access.membership.role for access in accesses],
+            ),
+        )
+        if step is not None:
+            return LoginResult(
+                two_factor=self.token_service.issue_two_factor(
+                    user, context=TwoFactorContext.COMPANY, step=step
+                )
+            )
+        return self.completion.complete(
+            user,
+            SessionDevice(user_agent=command.user_agent, ip_address=command.ip_address),
+            accesses,
         )
 
     def _fail(self, command: LoginCommand, now: datetime) -> NoReturn:

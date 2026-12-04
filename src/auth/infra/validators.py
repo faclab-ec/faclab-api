@@ -1,9 +1,10 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
+from src.auth.domain.two_factor import TwoFactorStep
 from src.shared.infra.validators import QueryParams
 from src.subscriptions.infra.validators import SubscriptionStatusResponse
 
@@ -73,6 +74,98 @@ class TenantSelectionResponse(BaseModel):
     )
     expires_in: int = Field(description="Selection token lifetime in seconds")
     tenants: list[TenantAccessResponse]
+
+
+class TwoFactorChallengeResponse(BaseModel):
+    """Right password, and the second factor comes next (S9.5): send the token
+    as `Authorization: Bearer` to `POST /api/auth/login/two-factor` (`step`
+    `verify`) or to `/login/two-factor/setup` and `/enroll` (`step` `enroll`:
+    the user must have it and has none yet)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    two_factor_token: str = Field(description="Good for this login only")
+    expires_in: int = Field(description="Its lifetime in seconds")
+    step: TwoFactorStep = Field(
+        description="verify: a code of the app; enroll: set the app up first"
+    )
+
+
+class TwoFactorCodeRequest(BaseModel):
+    """A code of the authenticator app (6 digits) or one of the recovery codes,
+    exactly one of them"""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    code: str | None = Field(None, min_length=1, max_length=16)
+    recovery_code: str | None = Field(None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _one_of_them(self):
+        if (self.code is None) == (self.recovery_code is None):
+            raise ValueError("send either code or recoveryCode")
+        return self
+
+
+class TwoFactorEnrollRequest(BaseModel):
+    """The first code of the app just set up"""
+
+    code: str = Field(..., min_length=1, max_length=16)
+
+
+class TwoFactorPasswordRequest(BaseModel):
+    """Setting the second factor up asks for the password again"""
+
+    password: str = Field(..., min_length=1, max_length=1024)
+
+
+class TwoFactorReauthRequest(TwoFactorCodeRequest):
+    """Turning it off or new recovery codes ask for the password and a code of
+    the app or a recovery code (ASVS 7.5.1)"""
+
+    password: str = Field(..., min_length=1, max_length=1024)
+
+
+class TwoFactorSetupResponse(BaseModel):
+    """What the authenticator app needs, shown once: scan `qrSvg` (an
+    `image/svg+xml` data URI for an `<img>`) or type `secret`"""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    secret: str = Field(description="The seed in base32, to type by hand")
+    otpauth_uri: str = Field(description="The `otpauth://totp/...` URI of the QR")
+    qr_svg: str = Field(description="The QR as a data URI")
+
+
+class RecoveryCodesResponse(BaseModel):
+    """Single-use codes for a lost phone, shown once: the previous ones no
+    longer work"""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    recovery_codes: list[str]
+
+
+class TwoFactorStatusResponse(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    enabled: bool
+    enabled_at: datetime | None = Field(description="When it was turned on")
+    recovery_codes_left: int = Field(description="Recovery codes not used yet")
+    required: bool = Field(
+        description="Whether the user must have it: a role of the policy or "
+        "being a platform operator"
+    )
+
+
+class EnrolledLoginResponse(BaseModel):
+    """The second factor is on and the login goes on: `login` is what a login
+    without it answers. Show `recoveryCodes` before going on"""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    recovery_codes: list[str]
+    login: TokenPairResponse | TenantSelectionResponse
 
 
 class SessionResponse(BaseModel):
@@ -238,6 +331,9 @@ class UserResponse(BaseModel):
     )
     is_active: bool
     must_change_password: bool = False
+    two_factor_enabled: bool = Field(
+        False, description="Whether the user turned the second factor on (S9.5)"
+    )
     last_login_at: datetime | None = None
     created_at: datetime | None = None
 

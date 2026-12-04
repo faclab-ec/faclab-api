@@ -4,8 +4,9 @@ from datetime import datetime, timedelta
 from wireup import injectable
 
 from src.shared.app.queries import Query, QueryHandler
+from src.shared.app.secrets import SecretBox
 from src.webhooks.app.commands.endpoints import get_endpoint
-from src.webhooks.app.ports import SecretBox, WebhookSettings
+from src.webhooks.app.ports import WebhookSettings
 from src.webhooks.app.repositories import (
     WebhookDeliveryRepository,
     WebhookEndpointRepository,

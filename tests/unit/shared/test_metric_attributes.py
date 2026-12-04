@@ -138,6 +138,8 @@ def _inventory() -> None:
 def _login() -> None:
     with login_attempt():
         pass
+    with login_attempt() as attempt:
+        attempt.challenged()
     with pytest.raises(LoginFailedError), login_attempt():
         raise LoginFailedError()
 

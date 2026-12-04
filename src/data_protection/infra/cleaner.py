@@ -250,7 +250,8 @@ class SqlAlchemyTenantDataCleaner(TenantDataCleaner):
 
     def _anonymize_users(self, user_ids: list[int], usernames: list[str]) -> int:
         """The people of this company only: their identity becomes a shell no
-        one can sign in with. Their failed logins go too"""
+        one can sign in with. Their failed logins, second factor and recovery
+        codes go too (S9.5)"""
         if not user_ids:
             return 0
         users = Base.metadata.tables["users"]
@@ -259,6 +260,9 @@ class SqlAlchemyTenantDataCleaner(TenantDataCleaner):
             self.session.execute(
                 delete(failures).where(failures.c.username.in_(usernames))
             )
+        for name in ("user_recovery_codes", "user_two_factor"):
+            table = Base.metadata.tables[name]
+            self.session.execute(delete(table).where(table.c.user_id.in_(user_ids)))
         result = self.session.execute(
             update(users)
             .where(users.c.id.in_(user_ids))

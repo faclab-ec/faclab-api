@@ -22,6 +22,11 @@ PUBLIC_ROUTES = HEALTH_ROUTES | {
     # The public keys that verify the tokens (S6.1)
     "GET /.well-known/jwks.json",
     "POST /api/auth/login",
+    # The login's second step (S9.5): they authenticate themselves with the
+    # second-factor token the password step gave
+    "POST /api/auth/login/two-factor",
+    "POST /api/auth/login/two-factor/setup",
+    "POST /api/auth/login/two-factor/enroll",
     # Authenticates itself with the login's selection token or an access token
     "POST /api/auth/select-tenant",
     "POST /api/auth/refresh",
@@ -31,6 +36,10 @@ PUBLIC_ROUTES = HEALTH_ROUTES | {
     "POST /api/oauth/token",
     # A platform operator authenticates with its username and password (S8.5)
     "POST /api/platform/auth/login",
+    # And then its second factor, always (S9.5), with the login's token
+    "POST /api/platform/auth/login/two-factor",
+    "POST /api/platform/auth/login/two-factor/setup",
+    "POST /api/platform/auth/login/two-factor/enroll",
     # The public API's contract (S6.3), while PUBLIC_API_ENABLED is on
     "GET /openapi/public.json",
     # Its documentation for integrators (S6.5), with PUBLIC_DOCS_ENABLED too

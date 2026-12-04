@@ -209,9 +209,71 @@ class UserInOtherTenantsError(ConflictError):
 
     error_code = "USER_IN_OTHER_TENANTS"
 
-    def __init__(self, user_id: int):
-        super().__init__(
+    def __init__(
+        self,
+        user_id: int,
+        message: str = (
             "the user also belongs to another tenant; their password and name "
-            "can't be changed from this one",
-            detail=f"user_id={user_id}",
+            "can't be changed from this one"
+        ),
+    ):
+        super().__init__(message, detail=f"user_id={user_id}")
+
+
+class InvalidTwoFactorCodeError(ApplicationError):
+    """A second-factor code (TOTP or recovery) that is wrong, expired or already
+    used (S9.5). It counts towards the login lockout like a wrong password, so
+    the failure it recorded is committed with the error."""
+
+    error_code = "INVALID_TWO_FACTOR_CODE"
+    commit_transaction = True
+
+    def __init__(self, message: str = "invalid, expired or already used code"):
+        super().__init__(message)
+
+
+class TwoFactorRequiredError(ApplicationError):
+    """The user must have the second factor to do this: open a session in a
+    tenant where their role requires it, or turn it off while required (S9.5)"""
+
+    error_code = "TWO_FACTOR_REQUIRED"
+
+    def __init__(self, message: str = "turn on the second factor (TOTP) first"):
+        super().__init__(message)
+
+
+class TwoFactorAlreadyEnabledError(ConflictError):
+    error_code = "TWO_FACTOR_ALREADY_ENABLED"
+
+    def __init__(self):
+        super().__init__(
+            "the second factor is already on; turn it off or reset it first"
+        )
+
+
+class TwoFactorNotEnabledError(ConflictError):
+    error_code = "TWO_FACTOR_NOT_ENABLED"
+
+    def __init__(self, detail: str | None = None):
+        super().__init__("the user has no second factor", detail=detail)
+
+
+class TwoFactorSetupRequiredError(ConflictError):
+    """A code to confirm an enrollment that was never started"""
+
+    error_code = "TWO_FACTOR_SETUP_REQUIRED"
+
+    def __init__(self):
+        super().__init__("start the second factor's setup first")
+
+
+class OwnTwoFactorResetError(ConflictError):
+    """An admin can't reset their own second factor: that would skip it. They
+    turn it off from their account, with their password and a code"""
+
+    error_code = "CANNOT_RESET_OWN_TWO_FACTOR"
+
+    def __init__(self):
+        super().__init__(
+            "you can't reset your own second factor; turn it off from your account"
         )

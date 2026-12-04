@@ -151,6 +151,15 @@ Validation: `username` 1..64 chars, `password` 1..128 chars.
 ```
 Tell them apart by `accessToken` vs `selectionToken`. Only active memberships in active tenants are listed, sorted by `legalName`.
 
+**200 Response, second factor (S9.5)**: a user who has the second factor on, or must have it (ADMIN in any active tenant, a platform operator), gets neither yet: the token for the second step (§3.1ter)
+```json
+{
+  "data": { "twoFactorToken": "eyJhbGciOi...", "expiresIn": 300, "step": "verify" },
+  "meta": { "requestId": "...", "timestamp": "..." }
+}
+```
+`step` is `verify` (ask the app's code) or `enroll` (the user must set it up now; the token lasts 600 s).
+
 **Errors**
 | Status | Code | Meaning |
 |---|---|---|
@@ -164,9 +173,30 @@ Tell them apart by `accessToken` vs `selectionToken`. Only active memberships in
 **Frontend behavior**
 - On 200 with `accessToken`: keep it **in memory only** and compute `accessExpiresAt = now + expiresIn*1000`. The browser keeps the refresh cookie.
 - On 200 with `selectionToken`: show the tenant picker (keep the selection token in memory; it expires in `expiresIn` seconds), then call §3.1bis.
+- On 200 with `twoFactorToken`: keep it in memory and show the code step (`verify`) or the setup (`enroll`), §3.1ter.
 - Then call `GET /api/auth/me` to hydrate the session (tenant, role, permissions).
 - On `LOGIN_LOCKED`: show "Demasiados intentos fallidos. Espera unos minutos e intenta de nuevo."
 - On `NO_ACTIVE_TENANT`: show "Tu usuario no tiene acceso a ninguna empresa activa."
+
+### 3.1ter The second step of the login (S9.5)
+
+Every call sends `Authorization: Bearer <twoFactorToken>` and `withCredentials` (the answer may set the refresh cookie). The token works only for its own step; any other route answers `INVALID_TOKEN`.
+
+| Route | `step` | Body | 200 |
+|---|---|---|---|
+| `POST /api/auth/login/two-factor` | `verify` | `{"code": "123456"}` or `{"recoveryCode": "abcd-efgh-…"}` (exactly one) | What the login answers without a second factor: tokens and cookie, or `selectionToken` |
+| `POST /api/auth/login/two-factor/setup` | `enroll` | none | `{secret, otpauthUri, qrSvg}`: `qrSvg` is a `data:image/svg+xml;base64,…` URI for an `<img>`; `secret` (base32) to type by hand. Each call makes a new seed: call it once |
+| `POST /api/auth/login/two-factor/enroll` | `enroll` | `{"code": "123456"}` | `{recoveryCodes: [10 codes], login: <what the login answers>}`: show the codes once and open the session only after the user saved them |
+
+**Errors**
+| Status | Code | Meaning |
+|---|---|---|
+| 401 | `INVALID_TWO_FACTOR_CODE` | Wrong, expired or already used code (counts towards the lockout) |
+| 401 | `TOKEN_EXPIRED` / `INVALID_TOKEN` | The step's token expired, is of the other step, or the second factor was reset meanwhile → back to the password |
+| 409 | `TWO_FACTOR_SETUP_REQUIRED` | `enroll` without a `setup` → call `setup` again |
+| 429 | `LOGIN_LOCKED` | Too many failed passwords or codes |
+
+The platform console has the same three routes under `/api/platform/auth/login/two-factor`; they answer the operator's token (`PlatformTokenResponse`, or `{recoveryCodes, login}`) and set no cookie. Its login always answers the challenge.
 
 ### 3.1bis `POST /api/auth/select-tenant`
 
@@ -185,6 +215,7 @@ Opens a session in one of the user's tenants. Used after a login that returned `
 | 401 | `INVALID_TOKEN` | No token, a refresh token, or the current session already ended (logout) → force re-login |
 | 401 | `TOKEN_EXPIRED` | Selection token expired → log in again |
 | 403 | `TENANT_ACCESS_DENIED` | The user has no active membership in that tenant, or the tenant is suspended |
+| 403 | `TWO_FACTOR_REQUIRED` | Switching with an access token into a tenant whose role requires the second factor, without it on (S9.5). The current session stays open: send the user to set it up |
 | 422 | `VALIDATION_ERROR` | `tenantId` missing or not a UUID |
 
 ### 3.2 `POST /api/auth/refresh`
@@ -282,6 +313,14 @@ Validation: the password policy (S9.4, `docs/auth-spec.md`): 12 to 128 character
 - `POST /api/auth/sessions/{id}/revoke` and `POST /api/auth/sessions/revoke-others`, body `{"password": "..."}` (closing asks for the password again, ASVS 7.5.2) → `DataResponse<{revoked}>`. A wrong password is 401 `INVALID_CREDENTIALS`; another user's session 404 `NOT_FOUND`. Closing this request's own session also clears the refresh cookie (send it `withCredentials`) and the client signs out. `revoke-others` keeps the current one.
 - `GET /api/auth/session` → 204 while the token's session is open (faclab-invoicing asks it; the client doesn't need it).
 
+### 4.4 The user's second factor (S9.5)
+
+- `GET /api/auth/two-factor` → `{enabled, enabledAt, recoveryCodesLeft, required}` (`required`: their role or being an operator requires it).
+- `POST /api/auth/two-factor/setup` `{password}` → `{secret, otpauthUri, qrSvg}`; then `POST /api/auth/two-factor/enable` `{code}` → `{recoveryCodes}` (shown once).
+- `POST /api/auth/two-factor/recovery-codes` `{password, code | recoveryCode}` → `{recoveryCodes}` (the previous ones stop working).
+- `POST /api/auth/two-factor/disable` `{password, code | recoveryCode}` → 204. A user who must have it sets it up again at the next login.
+- Errors: 401 `INVALID_CREDENTIALS` (password), 401 `INVALID_TWO_FACTOR_CODE` (code), 409 `TWO_FACTOR_ALREADY_ENABLED`, `TWO_FACTOR_NOT_ENABLED`, `TWO_FACTOR_SETUP_REQUIRED`, 429 `LOGIN_LOCKED`.
+
 ---
 
 ## 5. Admin-only Endpoints — User Management
@@ -310,6 +349,7 @@ Everything here happens **inside the caller's tenant** (the `tid` of the token):
       "role": 1,
       "isActive": true,
       "mustChangePassword": false,
+      "twoFactorEnabled": true,
       "lastLoginAt": "2026-04-18T10:00:00Z",
       "createdAt": "2026-01-01T00:00:00Z"
     }
@@ -382,6 +422,10 @@ No body. Removes the user from the caller's tenant (deactivates the membership);
 ### 5.6bis `POST /api/admin/users/{userId}/revoke-sessions`
 
 No body. Closes every session of the user in the caller's tenant (a lost device, an exposed password; ASVS 7.4.5) without changing anything else: their access tokens answer `SESSION_ENDED` within seconds. Audited as `user.sessions_revoked`. **200** `DataResponse<{userId, revoked}>`. A new role (§5.4) or new branches (§5.4ter) close the sessions too.
+
+### 5.6ter `POST /api/admin/users/{userId}/reset-two-factor` (S9.5)
+
+No body. For a user who lost the phone and the recovery codes: deletes their second factor and recovery codes and closes all their sessions; their next login asks for the setup again. Audited as `user.two_factor_reset`; allowed in read-only mode. **200** `DataResponse<User>` (`twoFactorEnabled: false`). Confirm who asks before doing it (in person or through a channel the company already knows). 409: `CANNOT_RESET_OWN_TWO_FACTOR` (the caller's own: turn it off from the account), `USER_IN_OTHER_TENANTS`, `USER_IS_PLATFORM_OPERATOR` (Faclab's support resets those with the platform CLI), `TWO_FACTOR_NOT_ENABLED`.
 
 ### 5.7 `POST /api/admin/users/{userId}/reset-password` — admin-assisted reset
 
@@ -466,7 +510,11 @@ Since there is no email-based self-service reset yet, the procedure for a user w
 | `SESSION_ENDED` | 401 | The access token's session was closed (logout elsewhere, removed, new role, branches or password, closed by an admin) or reached its maximum age (S9.4) | Force re-login and say the session ended; a refresh won't help |
 | `AUTH_UNAVAILABLE` | 503 | The token's session couldn't be read | Retry; don't sign out |
 | `WEAK_PASSWORD` | 422 | A new password breaks the policy; `reason`: `too_short`, `too_long`, `common`, `context` | Show the reason's message on the password field |
-| `LOGIN_LOCKED` | 429 | Too many failed logins for the username or the client IP | Show the lockout message; let the user retry later |
+| `LOGIN_LOCKED` | 429 | Too many failed logins (passwords or second-factor codes) for the username or the client IP | Show the lockout message; let the user retry later |
+| `INVALID_TWO_FACTOR_CODE` | 401 | Wrong, expired or already used second-factor code (S9.5) | Field error; let the user type the next code |
+| `TWO_FACTOR_REQUIRED` | 403 | Switching into a tenant whose role requires the second factor, without it (S9.5) | Keep the session; send the user to set it up |
+| `TWO_FACTOR_ALREADY_ENABLED` / `TWO_FACTOR_NOT_ENABLED` / `TWO_FACTOR_SETUP_REQUIRED` | 409 | Second-factor state conflicts (S9.5) | Reload the state |
+| `CANNOT_RESET_OWN_TWO_FACTOR` | 409 | An admin resetting their own second factor | Explain they turn it off from their account |
 | `PERMISSION_DENIED` | 403 | User lacks required permission | Show "no access" view |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | User has `mustChangePassword=true` and is calling a permission-gated route | Redirect to change-password screen; only `/me` and `/change-password` are reachable |
 | `NO_ACTIVE_TENANT` | 403 | Login with right credentials but no active membership in an active tenant | Show "sin acceso a ninguna empresa" |

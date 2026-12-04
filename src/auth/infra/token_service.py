@@ -18,6 +18,8 @@ from src.auth.app.services.token_service import (
     TokenPair,
     TokenService,
     TokenType,
+    TwoFactorClaims,
+    TwoFactorToken,
 )
 from src.auth.domain.entities import User
 from src.auth.domain.exceptions import (
@@ -27,6 +29,7 @@ from src.auth.domain.exceptions import (
 )
 from src.auth.domain.permissions import permissions_for
 from src.auth.domain.scopes import Scope, format_scopes
+from src.auth.domain.two_factor import TwoFactorContext, TwoFactorStep
 from src.auth.infra.signing_keys import ALGORITHM, JwtKeys
 from src.tenancy.domain.entities import Membership
 
@@ -56,6 +59,10 @@ class JwtTokenService(TokenService):
         ]
         self._reuse_grace = config.JWT_REFRESH_REUSE_GRACE_SECONDS
         self._platform_ttl = config.PLATFORM_TOKEN_TTL_SECONDS
+        self._two_factor_ttl = {
+            TwoFactorStep.VERIFY: config.AUTH_TWO_FACTOR_TOKEN_TTL_SECONDS,
+            TwoFactorStep.ENROLL: config.AUTH_TWO_FACTOR_ENROLL_TTL_SECONDS,
+        }
 
     @property
     def refresh_ttl_seconds(self) -> int:
@@ -105,6 +112,33 @@ class JwtTokenService(TokenService):
 
     def decode_access(self, token: str) -> TokenClaims:
         return self._user_access(self._decode(token, accepted=("access",)))
+
+    def issue_two_factor(
+        self, user: User, *, context: TwoFactorContext, step: TwoFactorStep
+    ) -> TwoFactorToken:
+        ttl = self._two_factor_ttl[step]
+        payload = self._payload(user, "two_factor", ttl)
+        payload["ctx"] = context.value
+        payload["step"] = step.value
+        return TwoFactorToken(token=self._encode(payload), expires_in=ttl, step=step)
+
+    def decode_two_factor(
+        self, token: str, *, context: TwoFactorContext
+    ) -> TwoFactorClaims:
+        payload = self._verified(token, accepted=("two_factor",))
+        try:
+            if _is_client(payload) or payload.get("ctx") != context.value:
+                raise ValueError("a second factor token of another context")
+            return TwoFactorClaims(
+                sub=int(payload["sub"]),
+                username=payload["username"],
+                context=context,
+                step=TwoFactorStep(payload["step"]),
+                must_change_password=bool(payload.get("mcp", False)),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.info("token_rejected", reason="malformed second factor claims")
+            raise InvalidTokenError("invalid token") from exc
 
     def decode_bearer(
         self, token: str

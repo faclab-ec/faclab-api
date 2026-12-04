@@ -53,6 +53,7 @@ def create_wireup_container():
     from src.shared.infra.idempotency.requests import Idempotency
     from src.shared.infra.mail import mailer
     from src.shared.infra.outbox.writer import OutboxWriter
+    from src.shared.infra.secrets import secret_box
     from src.shared.infra.tenant import tenant_context
     from src.subscriptions.infra.container import (
         INJECTABLES as SUBSCRIPTION_INJECTABLES,
@@ -75,6 +76,7 @@ def create_wireup_container():
             OutboxWriter,
             Idempotency,
             mailer,
+            secret_box,
             *AUDIT_INJECTABLES,
             *AUTH_INJECTABLES,
             *TENANCY_INJECTABLES,

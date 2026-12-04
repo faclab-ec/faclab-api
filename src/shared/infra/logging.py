@@ -69,6 +69,17 @@ _SENSITIVE_KEYS = frozenset(
         "privatekey",
         "xml",
         "signature",
+        # The second factor (S9.5): a code, the recovery codes, the token
+        # between the password and the code, the seed and its URI and QR.
+        # Never the bare `code`: a branch and an emission point have one
+        "totpcode",
+        "recoverycode",
+        "recoverycodes",
+        "twofactortoken",
+        "otpauthuri",
+        "qrsvg",
+        "seed",
+        "secretciphertext",
     }
 )
 # Personal data of customers, suppliers and users (S8.7, LOPDP): never in a log

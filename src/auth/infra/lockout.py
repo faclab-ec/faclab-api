@@ -3,7 +3,8 @@ from datetime import timedelta
 from wireup import injectable
 
 from config import config
-from src.auth.domain.entities import LoginLockoutPolicy, SessionPolicy
+from src.auth.domain.entities import LoginLockoutPolicy, Role, SessionPolicy
+from src.auth.domain.two_factor import TwoFactorPolicy
 
 
 @injectable(lifetime="singleton")
@@ -22,4 +23,15 @@ def session_policy() -> SessionPolicy:
         refresh_ttl=timedelta(seconds=config.JWT_REFRESH_TTL_SECONDS),
         max_age=timedelta(seconds=config.AUTH_SESSION_MAX_AGE_SECONDS),
         max_per_user=config.AUTH_MAX_SESSIONS_PER_USER,
+    )
+
+
+@injectable(lifetime="scoped")
+def two_factor_policy() -> TwoFactorPolicy:
+    """Read on every request, so a test can change the settings (S9.5)"""
+    return TwoFactorPolicy(
+        enabled=config.AUTH_TWO_FACTOR_ENABLED,
+        required_roles=frozenset(
+            Role[name] for name in config.AUTH_TWO_FACTOR_REQUIRED_ROLES
+        ),
     )

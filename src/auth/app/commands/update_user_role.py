@@ -61,4 +61,4 @@ class UpdateUserRoleCommandHandler(CommandHandler[UpdateUserRoleCommand, dict]):
             before=before,
             after={"role": membership.role.name},
         )
-        return member_dict(user, membership)
+        return member_dict(user, membership, self.repo)

@@ -3,7 +3,13 @@ from typing import Any
 from wireup import injectable
 
 from src.auth.domain.entities import AuthSession, LoginFailure, User
-from src.auth.infra.models import AuthSessionModel, LoginFailureModel, UserModel
+from src.auth.domain.two_factor import TwoFactor
+from src.auth.infra.models import (
+    AuthSessionModel,
+    LoginFailureModel,
+    UserModel,
+    UserTwoFactorModel,
+)
 from src.shared.infra.mappers import Mapper
 
 
@@ -30,3 +36,9 @@ class AuthSessionMapper(Mapper[AuthSession, AuthSessionModel]):
 @injectable(lifetime="singleton")
 class LoginFailureMapper(Mapper[LoginFailure, LoginFailureModel]):
     __entity__ = LoginFailure
+
+
+@injectable(lifetime="singleton")
+class TwoFactorMapper(Mapper[TwoFactor, UserTwoFactorModel]):
+    __entity__ = TwoFactor
+    __exclude_fields__ = frozenset({"created_at"})

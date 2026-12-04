@@ -11,15 +11,16 @@ la sesión, igual que 10 de los medios y bajos baratos de cerrar. El resto qued�
 - **S9.4 (sesiones y contraseñas) y S9.5 (segundo factor)**, antes del piloto;
 - **S9.8 (cadena de suministro y secretos) y S9.9 (endurecimiento de facturación)**, después.
 
-| Severidad | Encontrados | Corregidos en S9.3 | Corregidos en S9.4 | Planificados | Aceptados |
-|---|---|---|---|---|---|
-| Crítica | 0 | — | — | — | — |
-| Alta | 7 | 7 | — | 0 | 0 |
-| Media | 17 | 6 | 4 | 7 | 0 |
-| Baja | 19 | 4 | 2 | 11 | 2 |
-| Informativa | 2 | — | — | — | 2 |
+| Severidad | Encontrados | Corregidos en S9.3 | Corregidos en S9.4 | Corregidos en S9.5 | Planificados | Aceptados |
+|---|---|---|---|---|---|---|
+| Crítica | 0 | — | — | — | — | — |
+| Alta | 7 | 7 | — | — | 0 | 0 |
+| Media | 17 | 6 | 4 | 1 | 6 | 0 |
+| Baja | 19 | 4 | 2 | — | 11 | 2 |
+| Informativa | 2 | — | — | — | — | 2 |
 
 **S9.4 (2026-11-30)** cerró los incumplimientos de nivel 1 de sesiones y contraseñas (ASVS 6.2.4, 6.2.8, 7.4.1): ver §3.1bis.
+**S9.5 (2026-12-04)** agregó el segundo factor TOTP para los ADMIN y los operadores (ASVS 6.3.3, S-21): ver §3.1ter.
 
 Lo más grave:
 
@@ -41,7 +42,8 @@ Quedan en el CI de los cuatro repos:
 - Dependabot, escaneo de secretos con bloqueo en push y CodeQL, activados en GitHub.
 
 En ASVS nivel 2, de los 196 requisitos que aplican: 140 se cumplen, 40 en parte y 16 no. Los tres incumplimientos de nivel 1
-iban en S9.4, que los cerró: después de S9.4 se cumplen 156, 34 en parte y 6 no ([ASVS.md](ASVS.md)).
+iban en S9.4, que los cerró: después de S9.4 se cumplen 156, 34 en parte y 6 no. Después de S9.5 aplican 202 (6.4.4 y 6.5.x
+existen con el segundo factor): se cumplen 163, 34 en parte y 5 no ([ASVS.md](ASVS.md)).
 
 ## 2. Método, alcance y criterio
 
@@ -148,11 +150,22 @@ Rama `feat/s9-4-sesiones-y-contrasenas` en core, invoicing y web. Diseño en `do
 | S-35 | Baja | core | Cookie de refresh sin prefijo `__Secure-` (3.3.1). | `__Secure-faclab_refresh` con `AUTH_COOKIE_SECURE`; refresh y logout leen también el nombre anterior y lo borran (transición). |
 | S-45 | Baja | core, invoicing | Sin token se respondía 403. | 401 `AUTHENTICATION_REQUIRED` (en `/api/v1`, `INVALID_TOKEN`, el código del catálogo público). |
 
+### 3.1ter Corregidos en S9.5 (segundo factor)
+
+Rama `feat/s9-5-segundo-factor` en core y web. Diseño en `docs/auth-spec.md` (Second factor); guías en
+`docs/onboarding-guide.md` (operadores, reseteo con prueba de identidad) y `docs/segundo-factor-guia.md` (clientes).
+
+| Id | Severidad | Repo | Hallazgo | Corrección |
+|---|---|---|---|---|
+| S-21 | Media | core, web | Sin segundo factor para ADMIN ni para los operadores de plataforma (6.3.3). | TOTP (RFC 6238) con diez códigos de recuperación de un solo uso. Lo debe tener quien es ADMIN en alguna empresa (`AUTH_TWO_FACTOR_REQUIRED_ROLES`) y todo operador: la consola lo pide siempre, también con `AUTH_TWO_FACTOR_ENABLED=false`, que solo deja de pedirlo en las empresas. Login en dos pasos con un token intermedio (`typ=two_factor`, 5 min; 10 min para configurarlo) que ninguna otra ruta acepta; cada código sirve una vez (paso del último usado, fila bloqueada) y los códigos errados cuentan en el mismo bloqueo que las contraseñas. Semilla cifrada con `SECRET_ENCRYPTION_KEYS` (ahora obligatoria fuera de local), códigos de recuperación con SHA-256. Reseteo por otro ADMIN o por la CLI de plataforma, auditado (`user.two_factor_reset`) y con cierre de sesiones; nadie resetea el suyo ni el de un operador o de un usuario de otra empresa desde una empresa. |
+
+Riesgo residual: a quien ascienden a ADMIN en una empresa le quedan las sesiones abiertas sin segundo factor en las otras hasta
+su vida máxima (12 h). El cambio de contraseña todavía no pide el código (ASVS 7.5.1, Parcial).
+
 ### 3.2 Planificados
 
 | Id | Severidad | Repo | Hallazgo | Sesión |
 |---|---|---|---|---|
-| S-21 | Media | core, web | Sin segundo factor para ADMIN ni para los operadores de plataforma (6.3.3). | S9.5 |
 | S-23 | Media | infra | El Collector puede leer el `Env` de todos los contenedores por el socket proxy, y casi todos los secretos viajan como variables (13.3). | S9.8 |
 | S-24 | Media | infra, invoicing | Tráfico interno sin TLS: PostgreSQL, Kafka (sin SASL), el JWKS por HTTP y OTLP (12.3; G-49). Kafka es además la frontera de empresa de invoicing (`tenant_id` del mensaje). | S9.8 |
 | S-25 | Media | los cuatro | Imágenes sin firma ni verificación al desplegar, bases fijadas por tag, Python sin lock con hashes. | S9.8 |

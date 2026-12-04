@@ -18,7 +18,7 @@ curl -X POST http://localhost:3000/api/auth/login \
   -d '{"username":"admin","password":"<the admin's password>"}'
 ```
 
-A user with **one** active tenant gets the session right away (the refresh token comes in the `__Secure-faclab_refresh` cookie, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`; locally, without `AUTH_COOKIE_SECURE`, it is `faclab_refresh` without `Secure`, since browsers drop a `__Secure-` cookie that isn't):
+A user who has the second factor, or must have it, gets no session yet either: the token for the second step (S9.5, [Second factor](#second-factor-s95)). Otherwise, a user with **one** active tenant gets the session right away (the refresh token comes in the `__Secure-faclab_refresh` cookie, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`; locally, without `AUTH_COOKIE_SECURE`, it is `faclab_refresh` without `Secure`, since browsers drop a `__Secure-` cookie that isn't):
 
 ```json
 {
@@ -99,6 +99,55 @@ Decided on 2026-11-30 (ASVS 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.1):
 | `context` | It contains a word of its context (ASVS 6.1.2, 6.2.11): `faclab`, `ferreteria`, the username, the email's local part and the full name of the user, the legal and trade name of the tenant (each word of 4 letters or more) and its RUC and the cédula in it |
 
 Comparisons ignore accents and case. Hashes are bcrypt over an HMAC-SHA256 of the password (passlib's `bcrypt_sha256`), so every byte counts: plain bcrypt only reads 72 (ASVS 6.2.8). Hashes of plain bcrypt from before S9.4 still verify, never against a password over 72 bytes, and the right password replaces them at login.
+
+## Second factor (S9.5)
+
+TOTP (RFC 6238: 6 digits, SHA-1, steps of 30 s) from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy…), with ten single-use recovery codes. Decided on 2026-12-03 (ASVS 6.3.3, 6.4.4, 6.5.1–6.5.5):
+
+- **Who must have it:** a user who is ADMIN in any active membership (`AUTH_TWO_FACTOR_REQUIRED_ROLES`, comma-separated role names; `ADMIN` by default, none in `config/local.py`) or an active platform operator. It is asked at every login, whatever company the user enters. Anyone else may turn it on from their account, and then it is asked too.
+- **The console always asks it**, whatever the settings: an operator without it sets it up at their first login.
+- **Rollback switch:** `AUTH_TWO_FACTOR_ENABLED=false` asks no code in the companies and requires nothing, without deleting any enrollment; the console keeps asking it.
+
+### The login in two steps
+
+`POST /api/auth/login` (and `POST /api/platform/auth/login`) checks the password as before, saves a rehash and then, instead of the session, answers:
+
+```json
+{"data": {"twoFactorToken": "eyJhbGciOi...", "expiresIn": 300, "step": "verify"}}
+```
+
+The token (`typ=two_factor`, `aud` only the core, `ctx` `company` or `platform`, `step`) is good only for the routes of its step: no other route nor decoder accepts it. `step` says what comes next:
+
+| `step` | Lifetime | Routes (Bearer: the `twoFactorToken`) |
+|---|---|---|
+| `verify` | 5 min (`AUTH_TWO_FACTOR_TOKEN_TTL_SECONDS`) | `POST /api/auth/login/two-factor` with `{"code": "123456"}` or `{"recoveryCode": "abcd-…"}` |
+| `enroll` (must have it, doesn't yet) | 10 min (`AUTH_TWO_FACTOR_ENROLL_TTL_SECONDS`) | `POST /api/auth/login/two-factor/setup` → `{secret, otpauthUri, qrSvg}`; then `POST /api/auth/login/two-factor/enroll` with `{"code"}` → `{recoveryCodes, login}` |
+
+The second step answers what the login answers without it (the session and its cookie, or the selection token); the enrollment adds the recovery codes, shown once. The console's routes are `/api/platform/auth/login/two-factor[/setup|/enroll]` and answer the operator's token. Both re-check that the user (and the operator) is still active.
+
+- **Codes.** A code of the current step or one step before or after it works (clock drift, RFC 6238 §5.2), **once**: the step of the last code used is kept (`user_two_factor.last_used_step`) and an equal or earlier one is refused, with the factor's row locked `FOR UPDATE` so two requests with the same code take turns (ASVS 6.5.1). A code older than 30 s plus the window is expired.
+- **Lockout.** A wrong code is a `login_failures` row of the username and the IP, like a wrong password, so the same lockout (5 per user, 20 per IP in 15 minutes) stops guessing codes: 401 `INVALID_TWO_FACTOR_CODE`, then 429 `LOGIN_LOCKED`. The failures are cleared only when the whole login ends. The metric `faclab.auth.login.attempts` counts the password step that asks for a code as `challenged` and a wrong code as `invalid`.
+- **Seeds and codes at rest.** The seed (160 bits) is kept encrypted with `SECRET_ENCRYPTION_KEYS` (Fernet, the webhooks' master key; now required outside local whatever `WEBHOOKS_ENABLED` says). Recovery codes (24 characters of Crockford base32, 120 bits; `i`, `l`, `o` and `u` are read as `1`, `1`, `0` and `v`) are kept as SHA-256 hashes, enough for random values of more than 112 bits (ASVS 6.5.2); each works once. Neither the seed nor the codes are logged (`redact_sensitive`).
+- **The QR** is an SVG made by the core (`segno`) as a `data:image/svg+xml` URI; the account in the app is `Faclab:<username>`. The seed is also given in base32 to type it by hand.
+- **Changing tenants.** `POST /api/auth/select-tenant` with an access token answers 403 `TWO_FACTOR_REQUIRED`, before closing the current session, when the role in the chosen company requires it and the user doesn't have it on. Residual risk: a user made ADMIN in one company keeps their sessions without second factor in the others until their maximum age (12 h).
+
+### From the user's account
+
+| Route (access token) | Body | Answer |
+|---|---|---|
+| `GET /api/auth/two-factor` | | `{enabled, enabledAt, recoveryCodesLeft, required}` |
+| `POST /api/auth/two-factor/setup` | `{password}` | `{secret, otpauthUri, qrSvg}` (a new seed, pending until confirmed; 409 `TWO_FACTOR_ALREADY_ENABLED` if on) |
+| `POST /api/auth/two-factor/enable` | `{code}` | `{recoveryCodes}` (409 `TWO_FACTOR_SETUP_REQUIRED` without a setup) |
+| `POST /api/auth/two-factor/recovery-codes` | `{password, code \| recoveryCode}` | `{recoveryCodes}`: new ones, the previous stop working |
+| `POST /api/auth/two-factor/disable` | `{password, code \| recoveryCode}` | 204 |
+
+Changing it asks for the factors again (ASVS 7.5.1): a wrong password is 401 `INVALID_CREDENTIALS`, a wrong code `INVALID_TWO_FACTOR_CODE` (and counts towards the lockout). A user who lost the phone but kept the recovery codes turns it off with one of them and sets up the new phone alone; a user who must have it may turn it off too, and the next login asks for the enrollment again. faclab-web: "Seguridad y sesiones" in the user menu.
+
+### Lost phone and recovery codes
+
+- **An admin of the company** resets a user's second factor: `POST /api/admin/users/{id}/reset-two-factor` (`user:manage`, allowed in read-only mode). It deletes the factor and the recovery codes, closes every session of the user and is audited (`user.two_factor_reset`). Refused: the admin's own (409 `CANNOT_RESET_OWN_TWO_FACTOR`: they turn it off from their account), a user active in another company (409 `USER_IN_OTHER_TENANTS`), a platform operator (409 `USER_IS_PLATFORM_OPERATOR`) and a user without it (409 `TWO_FACTOR_NOT_ENABLED`). The admin confirms who asks before resetting (ASVS 6.4.4): in person or through a channel the company already knows, never only by the email or phone the request came from.
+- **Faclab's support** resets the rest (an operator, a user of several companies, the only admin of a company) with the platform CLI: `make platform args="two-factor-reset --username ana --by <who>"` (`python -m src.platform_console.cli`, as faclab_worker). It deletes the factor and the codes, closes the sessions, audits `user.two_factor_reset` in each company of the user (actor `<who>`, source `task`) and logs `two_factor_reset`; an operator without companies leaves only the log line. Procedure in `docs/onboarding-guide.md`.
+- An admin's password reset doesn't touch the second factor (ASVS 6.4.3): a user with it still needs a code.
 
 ## Session security
 
@@ -219,6 +268,7 @@ Tokens carry the membership's `role`; the API re-derives the permissions on ever
 `/api/admin/users` (permission `user:manage`) always works inside the caller's tenant (`tid`): it lists, creates and changes the members of that tenant, and a user of another tenant answers 404.
 
 - `role` and `isActive` are those of the membership. Deactivating removes the user from this tenant only (their other tenants don't change) and closes their sessions here; so do a new role and new branches (S9.4), and `POST /api/admin/users/{id}/revoke-sessions` closes them without changing anything else.
+- `twoFactorEnabled` says whether the user has the second factor on; `POST /api/admin/users/{id}/reset-two-factor` resets it (S9.5, [Lost phone and recovery codes](#lost-phone-and-recovery-codes)).
 - Creating a user creates the global account and its membership. Usernames and emails are unique across the platform, so a name taken in another tenant answers `USERNAME_ALREADY_EXISTS`.
 - The password and the full name are the same in every tenant: `reset-password` and `profile` answer 409 `USER_IN_OTHER_TENANTS` when the user also has an active membership elsewhere, so the admin of one company can't take over the user's access to another.
 - The last active admin of a tenant can't be deactivated or demoted; another tenant's admins don't count.
@@ -309,6 +359,7 @@ The RUC must be a valid 13-digit one. The password goes in the environment, neve
 - `JWT_PRIVATE_KEY_FILE` (or `JWT_PRIVATE_KEY`) must hold the Ed25519 signing key; staging and production refuse to start without it, with an unreadable one or with the development key. faclab-invoicing needs `JWT_JWKS_URL` pointing at `/.well-known/jwks.json` (internal network), and no secret of the core.
 - Seed the first tenant and its admin: `AUTH_SEED_USERNAME=... AUTH_SEED_EMAIL=... AUTH_SEED_PASSWORD=... AUTH_SEED_TENANT_RUC=... AUTH_SEED_TENANT_NAME=... python -m src.auth.seed` (locally the tenant defaults to a made-up RUC); further tenants with `python -m src.tenancy.provision`.
 - Rotate the signing key with the two-key procedure in [Rotating the key](#rotating-the-key); removing the previous key early logs everyone out.
+- Leave `AUTH_TWO_FACTOR_ENABLED` on and `AUTH_TWO_FACTOR_REQUIRED_ROLES` at `ADMIN` (S9.5); `SECRET_ENCRYPTION_KEYS(_FILE)` is required: losing that key makes every second factor unreadable (each user then needs a reset), so it is backed up apart from the database. To rotate it, put a new key first in the list and keep the previous one after it: nothing re-encrypts the seeds, so the previous key stays while any enrollment made with it exists. The server's clock is kept by NTP: TOTP depends on it.
 - Leave `AUTH_SESSION_CHECK_ENABLED` on and `AUTH_COOKIE_SECURE` true; the first admin's `PROVISION_ADMIN_PASSWORD` (and `AUTH_SEED_PASSWORD`) must follow the password policy.
 - `INTEGRATION_ENVIRONMENT` is `production` in production (its default there) and `sandbox` in every other deployment, so integration credentials only work where they were created. `INTEGRATION_STATUS_CACHE_SECONDS` (at most 60) bounds how long a revoked integration client keeps working.
-- Rate limiting on `/api/auth/login` is NOT implemented — put it at the reverse proxy if exposed publicly.
+- Rate limiting on `/api/auth/login` is NOT implemented in the core — put it at the reverse proxy if exposed publicly, also on `/api/auth/login/*` and `/api/platform/auth/login/*` (the second step; S9.5).

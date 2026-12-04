@@ -117,6 +117,11 @@ con más de 10 usuarios virtuales por cajero, las sesiones nuevas cierran las qu
 override de carga. Para comparar con y sin la validación de las sesiones, el override de esa copia
 puede llevar `AUTH_SESSION_CHECK_ENABLED: ${LOAD_SESSION_CHECK:-true}` (CARGA.md §13).
 
+Desde S9.5 un administrador entra con contraseña y código de su app (TOTP), y los scripts no lo
+generan: el `core-api` del override de carga lleva `AUTH_TWO_FACTOR_REQUIRED_ROLES: ""`, y el
+administrador de la copia no activa el segundo factor. Si el login lo pide, `setup_data.py` y los
+escenarios se detienen con ese aviso.
+
 La facturación acumula cola por encima de unas 110 ventas por minuto y no estorba para medir el POS.
 Su ritmo se mide contando las facturas autorizadas por minuto mientras la cola se vacía. Para ver las
 alertas contra SigNoz, antes de levantarlo apunta el canal de Telegram a un bot inválido (o quita sus

@@ -87,4 +87,4 @@ class AdminResetPasswordCommandHandler(CommandHandler[AdminResetPasswordCommand,
                 reset_by_user_id=command.reset_by_user_id,
             )
         )
-        return member_dict(user, membership)
+        return member_dict(user, membership, self.repo)

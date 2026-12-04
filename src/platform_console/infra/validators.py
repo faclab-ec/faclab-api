@@ -27,6 +27,14 @@ class PlatformTokenResponse(CamelModel):
     display_name: str
 
 
+class PlatformEnrolledLoginResponse(CamelModel):
+    """The operator's second factor is on: the recovery codes, shown once, and
+    the console's token"""
+
+    recovery_codes: list[str]
+    login: PlatformTokenResponse
+
+
 class PlanRefResponse(CamelModel):
     code: str
     name: str

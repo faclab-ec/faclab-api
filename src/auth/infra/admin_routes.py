@@ -17,6 +17,10 @@ from src.auth.app.commands.deactivate_user import (
     DeactivateUserCommand,
     DeactivateUserCommandHandler,
 )
+from src.auth.app.commands.reset_two_factor import (
+    ResetTwoFactorCommand,
+    ResetTwoFactorCommandHandler,
+)
 from src.auth.app.commands.revoke_user_sessions import (
     RevokeUserSessionsCommand,
     RevokeUserSessionsCommandHandler,
@@ -160,6 +164,21 @@ class UserAdminRouter:
             responses=RESPONSES_COMMAND,
             dependencies=_perm,
         )(self.revoke_sessions)
+        self.router.post(
+            "/{user_id}/reset-two-factor",
+            response_model=DataResponse[UserResponse],
+            summary="Remove a user's second factor (a lost phone)",
+            description=(
+                "The user sets it up again at their next login; every session "
+                "of theirs ends. Check who is asking first. Audited as "
+                "`user.two_factor_reset`. Without one: `TWO_FACTOR_NOT_ENABLED` "
+                "(409); your own: `CANNOT_RESET_OWN_TWO_FACTOR` (409); a user of "
+                "other tenants too: `USER_IN_OTHER_TENANTS` (409); a platform "
+                "operator: `USER_IS_PLATFORM_OPERATOR` (409)."
+            ),
+            responses=RESPONSES_COMMAND,
+            dependencies=_perm,
+        )(self.reset_two_factor)
 
     def list_users(
         self,
@@ -318,6 +337,20 @@ class UserAdminRouter:
                 user_id=user_id,
                 new_password=body.new_password,
                 reset_by_user_id=caller.id,
+            )
+        )
+        return DataResponse(data=UserResponse.model_validate(result), meta=meta)
+
+    def reset_two_factor(
+        self,
+        handler: Injected[ResetTwoFactorCommandHandler],
+        user_id: int,
+        caller: AuthenticatedUser = Depends(_manage),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[UserResponse]:
+        result = handler.handle(
+            ResetTwoFactorCommand(
+                tenant_id=caller.tenant_id, user_id=user_id, reset_by_user_id=caller.id
             )
         )
         return DataResponse(data=UserResponse.model_validate(result), meta=meta)

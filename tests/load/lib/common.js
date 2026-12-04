@@ -59,6 +59,10 @@ export function tokenOf(user) {
     if (!check(response, { 'login 200': (r) => r.status === 200 })) {
         fail(`login of ${user.username}: ${response.status} ${response.body}`)
     }
+    if (response.json('data.twoFactorToken')) {
+        // S9.5: the second factor is not part of these runs (tests/load/README.md)
+        fail(`login of ${user.username} asks for the second factor: set AUTH_TWO_FACTOR_REQUIRED_ROLES to ""`)
+    }
     const token = response.json('data.accessToken')
     sessions[user.username] = { token, at: Date.now() }
     return token

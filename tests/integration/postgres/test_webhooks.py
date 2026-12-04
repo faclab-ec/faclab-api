@@ -10,9 +10,9 @@ import pytest
 from sqlalchemy import Engine, text
 
 from src.shared.infra.database import worker_session_maker
+from src.shared.infra.secrets import secret_box
 from src.webhooks.infra.dispatcher import WebhookDispatcher
 from src.webhooks.infra.http import WebhookSender
-from src.webhooks.infra.secrets import secret_box
 from src.webhooks.infra.stock_changes import flush_stock_changes
 from src.webhooks.infra.urls import DnsUrlGuard
 from tests.integration.postgres.api import (

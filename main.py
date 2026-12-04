@@ -114,6 +114,7 @@ from src.shared.infra.middlewares import (
     http_exception_handler,
     request_validation_exception_handler,
 )
+from src.shared.infra.secrets import secret_box
 from src.shared.infra.telemetry_instruments import initialize_counters
 from src.subscriptions.infra.guard import (
     SubscriptionGuardMiddleware,
@@ -126,7 +127,6 @@ from src.suppliers.infra.routes import (
     SupplierRouter,
 )
 from src.webhooks.infra.routes import WebhookEndpointRouter
-from src.webhooks.infra.secrets import secret_box
 
 configure_logging(
     log_level=config.LOG_LEVEL,
@@ -150,10 +150,9 @@ initialize_counters()
 
 _docs = config.get_docs_config()
 
-# The master key of the webhooks' secrets (S6.4): a bad one stops the startup
-# instead of failing on the first endpoint
-if config.WEBHOOKS_ENABLED:
-    secret_box()
+# The master key of the webhooks' secrets (S6.4) and the TOTP seeds (S9.5): a
+# bad one stops the startup instead of failing on the first login or endpoint
+secret_box()
 
 # The outbox relay and the Kafka consumer run in the worker (`worker.py`).
 # RUN_BACKGROUND=true starts them here too, as before the worker: the rollback
@@ -211,6 +210,11 @@ def _custom_openapi() -> dict:
     schema["security"] = [{"bearerAuth": []}]
     for public_path in (
         "/api/auth/login",
+        # Their Bearer is the login's second-factor token, never an access
+        # token (S9.5)
+        "/api/auth/login/two-factor",
+        "/api/auth/login/two-factor/setup",
+        "/api/auth/login/two-factor/enroll",
         "/api/auth/select-tenant",
         "/api/auth/refresh",
     ):
