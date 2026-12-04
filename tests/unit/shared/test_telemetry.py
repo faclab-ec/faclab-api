@@ -1,6 +1,6 @@
 from opentelemetry import trace
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricReader
 from opentelemetry.sdk.trace.sampling import Decision
 from opentelemetry.trace import NonRecordingSpan, SpanContext, SpanKind, TraceFlags
 
@@ -69,7 +69,9 @@ def _bounds(name: str) -> tuple[float, ...]:
         for scope_metrics in resource_metrics.scope_metrics:
             for metric in scope_metrics.metrics:
                 if metric.name == name:
-                    return tuple(metric.data.data_points[0].explicit_bounds)
+                    point = metric.data.data_points[0]
+                    assert isinstance(point, HistogramDataPoint)
+                    return tuple(point.explicit_bounds)
     raise AssertionError(f"{name} was not exported")
 
 

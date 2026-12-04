@@ -62,7 +62,7 @@ flowchart LR
 
 | Componente | Tecnología | Responsabilidad | Evidencia |
 |---|---|---|---|
-| faclab-core (remoto `faclab-ec/faclab-api`) | Python 3.12 (Docker) / 3.11 (`.venv`), FastAPI 0.135, SQLAlchemy 2.0, Alembic, wireup 2.9, aiokafka 0.12, structlog, OTel SDK 1.32 | Catálogo, inventario, clientes, proveedores, compras, ventas, POS, reportes, auth, integración con facturación | `requirements.txt`, `main.py` [V] |
+| faclab-core (remoto `faclab-ec/faclab-api`) | Python 3.12 (Docker) / 3.11 (`.venv`), FastAPI 0.135, SQLAlchemy 2.0, Alembic, wireup 2.9, aiokafka 0.12, structlog, OTel SDK 1.46 | Catálogo, inventario, clientes, proveedores, compras, ventas, POS, reportes, auth, integración con facturación | `requirements.txt`, `main.py` [V] |
 | faclab-invoicing | Node/TS, Fastify 5, `@confluentinc/kafka-javascript` (API compatible con KafkaJS), `pg` y node-pg-migrate (PostgreSQL desde S2.7; antes AWS SDK v3 para DynamoDB y S3), zod, pino, xmlbuilder2, xml-crypto, node-forge, strong-soap, OTel sdk-node | Factura electrónica SRI: XML, firma XAdES-BES, recepción y autorización, reintentos, configuración del emisor y certificados | `package.json`, `src/container.ts` [V] |
 | faclab-web | React 19.2, Vite 7.3, react-router 6.30, TanStack Query 5, Zustand 5, axios, zod 4, Tailwind 3, Vitest 4, Playwright 1.64 | Panel de administración, POS, facturación | `package.json`, `src/features/*` [V] |
 | faclab-infra | docker-compose | Kafka 7.9 (KRaft, un nodo), kafka-ui y, desde S2.7, `invoicing-db` (PostgreSQL 17 de facturación) en lugar de LocalStack y dynamodb-admin. Solo local | `docker-compose.yml` [V] |

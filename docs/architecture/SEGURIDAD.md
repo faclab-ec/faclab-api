@@ -238,6 +238,10 @@ Altas y críticas con arreglo disponible:
 | garage, otel-collector, rclone | 0 | 0 |
 | docker-socket-proxy v0.5.0 | 9 altas (Alpine) | Sin cambio: 3.4 sale limpia, va en S9.8 (S-28) |
 
+Las 2 medias de opentelemetry-api 1.32 (GHSA-xcq7-p3pf-p88h y GHSA-mf5v-w3w3-f6cg, `tracestate` y `traceparent`
+sin límite) se cerraron el 2026-12-04 subiendo toda la familia OpenTelemetry a 1.46 / 0.67b0: el PR de Dependabot
+subía solo `opentelemetry-api` y pip no podía resolverlo con el SDK 1.32.
+
 Sin arreglo publicado (no bloquean): la base Debian 12 de core e invoicing trae unas 100 altas y 2 críticas. Pasar a Debian 13
 las baja a la mitad y deja 0 críticas; va en S9.8, con las bases fijadas por digest.
 
