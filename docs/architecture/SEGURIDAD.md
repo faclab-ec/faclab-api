@@ -241,6 +241,10 @@ Altas y críticas con arreglo disponible:
 Sin arreglo publicado (no bloquean): la base Debian 12 de core e invoicing trae unas 100 altas y 2 críticas. Pasar a Debian 13
 las baja a la mitad y deja 0 críticas; va en S9.8, con las bases fijadas por digest.
 
+Después de S9.3, el 2026-12-04 el CI de seguridad marcó en la web CVE-2026-139998 (`react-router` 6, alta, sin parche
+en la 6) y parches nuevos de busybox y OpenSSL en Alpine. S9.5 subió a `react-router` 7 (también corrige la redirección
+abierta con `\` de la 6, que estaba mitigada) y la imagen de la web hace `apk upgrade`, como la del core `apt-get upgrade`.
+
 ## 5. Pruebas
 
 Las manuales de §5.1 a §5.7 corrieron contra un core local con el código de la rama:
