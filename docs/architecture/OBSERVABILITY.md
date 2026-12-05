@@ -18,7 +18,7 @@ en las plantillas de PR (§10).
 
 | Aspecto | faclab-core | faclab-invoicing | faclab-web |
 |---|---|---|---|
-| SDK | OTel Python 1.32 (trazas, métricas y logs por OTLP gRPC) | OTel sdk-node 0.214 | OTel web 2.12 (trazas y métricas por OTLP/HTTP a `/otlp`), en un chunk que solo se carga con `otelEnabled`; apagado por defecto (§9.3) |
+| SDK | OTel Python 1.46 (trazas, métricas y logs por OTLP gRPC; los logs con el `LoggingHandler` de `opentelemetry-instrumentation-logging`) | OTel sdk-node 0.214 | OTel web 2.12 (trazas y métricas por OTLP/HTTP a `/otlp`), en un chunk que solo se carga con `otelEnabled`; apagado por defecto (§9.3) |
 | Auto-instrumentación | FastAPI (middleware por fuera del de errores, convenciones HTTP estables) y SQLAlchemy del engine de los requests | HTTP, AWS SDK, pino, Fastify | Carga del documento, XHR (axios) y fetch, con `traceparent` solo hacia el core y la facturación |
 | Spans manuales | `command.*`, `query.*`, `event.publish.*`, `event.handle.*`, `send <tópico>`, `process <tópico>` | `send <tópico>`, `process <tópico>`, `process invoice`, `deliver invoice`, `sri.recepcion`, `sri.autorizacion`, `invoice.sign` | `ui.error` |
 | Logs | structlog (JSON fuera de local) + OTLP | pino + OTLP | `console.error`; los errores de interfaz van como spans `ui.error` |
@@ -570,8 +570,8 @@ Métricas (S7.1): el catálogo completo está en `src/shared/infra/telemetry_ins
 - **Gauges de la base.** Son observables: la tarea `queue_metrics` del worker consulta la base cada
   `WORKER_METRICS_INTERVAL_SECONDS` (60), como faclab_worker, y cada exportación (15 s) lee la última
   muestra (`ObservedValues`). La muestra caduca a los tres intervalos, así que la serie se corta en vez de
-  quedarse congelada si la tarea deja de correr. Un gauge síncrono del SDK 1.32 se exporta una sola vez
-  después de cada `set()`.
+  quedarse congelada si la tarea deja de correr. Un gauge síncrono se exporta una sola vez después de cada
+  `set()` (comprobado con el SDK 1.32).
 - **Pool.** Cada `create_session_maker` registra su pool con un nombre fijo; la instrumentación de
   SQLAlchemy ya no emite su métrica de conexiones.
 

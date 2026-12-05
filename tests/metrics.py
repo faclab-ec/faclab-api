@@ -14,6 +14,7 @@ from opentelemetry import metrics
 from opentelemetry.sdk.metrics import Counter, Histogram, MeterProvider
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
+    ExponentialHistogramDataPoint,
     HistogramDataPoint,
     InMemoryMetricReader,
 )
@@ -77,7 +78,10 @@ class RecordedMetrics:
                     for point in metric.data.data_points:
                         value = (
                             point.count
-                            if isinstance(point, HistogramDataPoint)
+                            if isinstance(
+                                point,
+                                HistogramDataPoint | ExponentialHistogramDataPoint,
+                            )
                             else point.value
                         )
                         points.append((value, dict(point.attributes or {})))
