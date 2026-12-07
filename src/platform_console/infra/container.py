@@ -5,6 +5,9 @@ from src.platform_console.app.commands.login import (
     PlatformStartTwoFactorEnrollmentCommandHandler,
     PlatformVerifyTwoFactorCommandHandler,
 )
+from src.platform_console.app.commands.operators import (
+    CreatePlatformOperatorCommandHandler,
+)
 from src.platform_console.app.commands.tenants import (
     ActivateTenantCommandHandler,
     ChangeTenantSubscriptionCommandHandler,
@@ -29,6 +32,7 @@ INJECTABLES = [
     PlatformVerifyTwoFactorCommandHandler,
     PlatformStartTwoFactorEnrollmentCommandHandler,
     PlatformEnrollTwoFactorCommandHandler,
+    CreatePlatformOperatorCommandHandler,
     SuspendTenantCommandHandler,
     ActivateTenantCommandHandler,
     ChangeTenantSubscriptionCommandHandler,

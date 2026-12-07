@@ -25,14 +25,16 @@ una empresa como si fuera uno de sus usuarios.
 - `platform_operators` (tabla de plataforma, sin RLS): quién del equipo puede entrar. La API solo la lee
   (`faclab_app` no tiene INSERT, UPDATE ni DELETE); el equipo se administra con
   `python -m src.platform_console.cli` (`make platform`), como `faclab_worker`.
-- El operador es un usuario global existente y entra con su contraseña en `POST /api/platform/auth/login`
-  (mismo bloqueo por intentos que el login de empresa; quien no es operador falla igual que con una
-  contraseña equivocada). Desde S9.5 la contraseña sola no entrega el token: la consola siempre pide un
-  código TOTP (o un código de recuperación) en `/api/platform/auth/login/two-factor`, y el operador sin
-  segundo factor lo configura en ese ingreso; `AUTH_TWO_FACTOR_ENABLED` no lo apaga aquí. El token es
-  `typ=platform`, sin `tid`, `role`, `perms` ni `sid`, con
-  `aud=faclab-core` solamente (faclab-invoicing lo rechaza), de `PLATFORM_TOKEN_TTL_SECONDS` (900) y sin
-  refresh: al vencer se vuelve a ingresar.
+- El operador es un usuario global, sin membresías en ninguna empresa: `operator-create` lo crea (así
+  nace el primero de una plataforma vacía; agregado en la campaña de pruebas previa a producción,
+  2026-12-07) y `operator-add` marca a uno que ya existe. Entra con su contraseña en
+  `POST /api/platform/auth/login` (mismo bloqueo por intentos que el login de empresa; quien no es operador
+  falla igual que con una contraseña equivocada). Desde S9.5 la contraseña sola no entrega el token: la
+  consola siempre pide un código TOTP (o un código de recuperación) en
+  `/api/platform/auth/login/two-factor`, y el operador sin segundo factor lo configura en ese ingreso;
+  `AUTH_TWO_FACTOR_ENABLED` no lo apaga aquí. El token es `typ=platform`, sin `tid`, `role`, `perms` ni
+  `sid`, con `aud=faclab-core` solamente (faclab-invoicing lo rechaza), de `PLATFORM_TOKEN_TTL_SECONDS`
+  (900) y sin refresh: al vencer se vuelve a ingresar.
 - `AuthMiddleware` lo reconoce y deja la solicitud **sin** `TenantContext`. En las rutas de una empresa
   (`/api/admin`, `/api/pos`, `/api/v1`) un token de plataforma responde 403 `PLATFORM_NOT_ALLOWED`; en
   `/api/platform` uno de empresa responde 403 `PERMISSION_DENIED`.

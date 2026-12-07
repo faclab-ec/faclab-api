@@ -22,6 +22,8 @@ from src.tenancy.infra.models import MembershipModel
 from tests.integration.postgres.api import Api
 from tests.integration.postgres.tenants import OTHER_TENANT_RUC
 from tests.integration.postgres.two_factor import enroll, fresh_code
+from tests.passwords import STRONG_PASSWORD
+from tests.two_factor import totp_code
 
 LOGIN = "/api/platform/auth/login"
 TENANTS = "/api/platform/tenants"
@@ -346,3 +348,74 @@ def test_the_operator_changes_the_plan_and_the_status(console, pg_engine):
     entry = _audit(pg_engine, tenant_id, "subscription.changed")[0]
     assert (entry.after or {})["plan"] == "basico" and entry.actor_name == "Ops"
     subscription_access().forget()
+
+
+# The first operator of a fresh platform (CLI)
+
+FIRST = [
+    "operator-create",
+    "--username",
+    "primera",
+    "--email",
+    "primera@faclab.test",
+    "--full-name",
+    "Primera Operadora",
+    "--by",
+    "soporte",
+]
+
+
+def test_the_first_operator_needs_no_company(client, pg_engine, monkeypatch):
+    from src.platform_console.cli import main
+
+    monkeypatch.setenv("OPERATOR_PASSWORD", STRONG_PASSWORD)
+
+    assert main(FIRST) == 0
+
+    with Session(bind=pg_engine) as session:
+        user = session.scalars(
+            select(UserModel).where(UserModel.username == "primera")
+        ).one()
+        assert user.is_active and not user.must_change_password
+        assert user.full_name == "Primera Operadora"
+        assert session.scalar(select(MembershipModel.id)) is None
+        assert session.scalars(
+            select(PlatformOperatorModel.is_active).where(
+                PlatformOperatorModel.user_id == user.id
+            )
+        ).one()
+    # Its first login enrolls the second factor and opens the console
+    first = client.post(
+        LOGIN, json={"username": "primera", "password": STRONG_PASSWORD}
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["step"] == "enroll"
+    bearer = {"Authorization": f"Bearer {first.json()['data']['twoFactorToken']}"}
+    secret = client.post(f"{LOGIN}/two-factor/setup", headers=bearer).json()["data"][
+        "secret"
+    ]
+    enrolled = client.post(
+        f"{LOGIN}/two-factor/enroll", json={"code": totp_code(secret)}, headers=bearer
+    )
+    assert enrolled.status_code == 200, enrolled.text
+    token = enrolled.json()["data"]["login"]["accessToken"]
+    tenants = client.get(TENANTS, headers={"Authorization": f"Bearer {token}"})
+    assert tenants.status_code == 200, tenants.text
+
+
+def test_an_existing_user_or_a_weak_password_creates_nothing(pg_engine, monkeypatch):
+    from src.platform_console.cli import main
+
+    _user(pg_engine, "primera", operator=False)
+    monkeypatch.setenv("OPERATOR_PASSWORD", STRONG_PASSWORD)
+    assert main(FIRST) == 1
+
+    monkeypatch.setenv("OPERATOR_PASSWORD", "faclab-consola-2026")
+    assert main([*FIRST[:2], "otra", *FIRST[3:]]) == 1
+
+    with Session(bind=pg_engine) as session:
+        assert session.scalar(select(PlatformOperatorModel.id)) is None
+        assert (
+            session.scalar(select(UserModel.id).where(UserModel.username == "otra"))
+            is None
+        )
