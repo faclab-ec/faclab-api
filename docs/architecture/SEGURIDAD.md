@@ -16,7 +16,7 @@ la sesión, igual que 10 de los medios y bajos baratos de cerrar. El resto qued�
 | Crítica | 0 | — | — | — | — | — |
 | Alta | 7 | 7 | — | — | 0 | 0 |
 | Media | 17 | 6 | 4 | 1 | 6 | 0 |
-| Baja | 19 | 4 | 2 | — | 11 | 2 |
+| Baja | 20 | 4 | 2 | — | 11 | 3 |
 | Informativa | 2 | — | — | — | — | 2 |
 
 **S9.4 (2026-11-30)** cerró los incumplimientos de nivel 1 de sesiones y contraseñas (ASVS 6.2.4, 6.2.8, 7.4.1): ver §3.1bis.
@@ -192,6 +192,7 @@ su vida máxima (12 h). El cambio de contraseña todavía no pide el código (AS
 | S-38 | Baja | El `gosu` de la imagen oficial de PostgreSQL (1.20, Go 1.24.6) arrastra avisos de la biblioteca estándar de Go. | Solo baja de root al usuario postgres al arrancar: no abre red ni lee nada de un cliente. El job lo salta (`--skip-files`) y el resumen lo sigue listando. |
 | S-43 | Info | La firma XAdES-BES usa RSA-SHA1 y PKCS#1 v1.5, y los certificados de las CA son RSA 2048. | Lo exige la ficha técnica del SRI. Alerta de CodeQL descartada con esa razón. |
 | S-44 | Info | La organización de GitHub no exige segundo factor. | Lo activa su dueño (`Settings → Authentication security`). |
+| S-46 | Baja | invoicing trae `tar` 7.5.24 con 19 avisos altos (2026-12-07) que solo se corrigen en la 8. Llega por `@confluentinc/kafka-javascript` → `@mapbox/node-pre-gyp`, cuyas versiones publicadas exigen `tar` ^7; forzar la 8 rompe la instalación del cliente de Kafka. | Solo corre al construir la imagen: `npm ci` descomprime el binario de librdkafka que el cliente baja de su release en GitHub. En ejecución el cliente carga ese binario con `bindings` y nada requiere `tar` ni `node-pre-gyp`. Excepción en `.trivyignore.yaml` de invoicing, limitada a `pkg:npm/tar@7.5.24`, hasta el 2027-01-06 (el plazo de una alta) o hasta que `node-pre-gyp` o el cliente acepten `tar` 8. |
 
 ## 4. Escaneos
 
@@ -248,6 +249,15 @@ las baja a la mitad y deja 0 críticas; va en S9.8, con las bases fijadas por di
 Después de S9.3, el 2026-12-04 el CI de seguridad marcó en la web CVE-2026-139998 (`react-router` 6, alta, sin parche
 en la 6) y parches nuevos de busybox y OpenSSL en Alpine. S9.5 subió a `react-router` 7 (también corrige la redirección
 abierta con `\` de la 6, que estaba mitigada) y la imagen de la web hace `apk upgrade`, como la del core `apt-get upgrade`.
+
+El 2026-12-07 el CI de seguridad de invoicing marcó dos paquetes en cada PR:
+
+- **`cross-spawn` 7.0.6** (1 crítica y 2 altas): subió a 7.1.2, solo en el lockfile.
+- **`tar` 7.x**, en dos lugares:
+  - el npm de la imagen base, que S9.3 actualizaba con `npm install -g npm@11`; ninguna versión de npm trae todavía
+    `tar` 8. La imagen de producción ya no lleva npm: el servicio, el worker, las migraciones y la CLI corren con
+    `node`, como ya los arrancaba el stack de producción;
+  - el del cliente de Kafka, aceptado como S-46.
 
 ## 5. Pruebas
 
@@ -411,3 +421,5 @@ Aplicada con `gh api` en los cuatro repos el 2026-11-27:
 - **Un cambio de versión de Caddy, Kafka o del socket proxy:** se revisa el job informativo `third-party-images` de infra.
 - **El reemplazo de x/net en faclab-caddy (S-07):** se quita cuando el `go.mod` de Caddy traiga 0.62; lo mismo con la
   excepción de web (S-37).
+- **La excepción de `tar` en invoicing (S-46):** se quita cuando `@mapbox/node-pre-gyp` o `@confluentinc/kafka-javascript`
+  acepten `tar` 8. Vence el 2027-01-06.
