@@ -442,7 +442,7 @@ def test_the_invoice_names_the_box(
     )
 
     [message] = db_session.scalars(select(OutboxMessageModel))
-    assert errors(validator("sales.confirmed", 3), message.payload) == []
+    assert errors(validator("sales.confirmed"), message.payload) == []
     assert [
         (i["product_name"], i["quantity"], i["unit_price"])
         for i in message.payload["payload"]["items"]

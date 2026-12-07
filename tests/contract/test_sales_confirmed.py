@@ -1,7 +1,6 @@
-"""sales.confirmed v3: what core really writes to the outbox matches
-contracts/events/sales.confirmed/v3.schema.json, and so do the examples that
-faclab-invoicing tests its consumer with. The v2 and v1 examples still match
-their versions: the consumer keeps accepting them during the transition."""
+"""sales.confirmed v1: what core really writes to the outbox matches
+contracts/events/sales.confirmed/v1.schema.json, and so do the examples that
+faclab-invoicing tests its consumer with."""
 
 import copy
 from collections.abc import Callable, Iterator
@@ -37,12 +36,8 @@ from tests.contract.contracts import errors, examples, validator
 # The outbox only writes inside a tenant context
 pytestmark = pytest.mark.usefixtures("in_tenant")
 
-SCHEMA = validator("sales.confirmed", 3)
-EXAMPLES = examples("sales.confirmed", 3)
-V2_SCHEMA = validator("sales.confirmed", 2)
-V2_EXAMPLES = examples("sales.confirmed", 2)
-V1_SCHEMA = validator("sales.confirmed", 1)
-V1_EXAMPLES = examples("sales.confirmed", 1)
+SCHEMA = validator("sales.confirmed")
+EXAMPLES = examples("sales.confirmed")
 
 POINT = IssuingPoint(
     tenant_id=UUID("00000000-0000-4000-8000-00000000000a"),
@@ -197,7 +192,7 @@ def test_written_messages_match_the_contract(session, event, customer, products)
     message = _written(session, event, customer, products)
 
     assert errors(SCHEMA, message) == []
-    assert message["schema_version"] == 3
+    assert message["schema_version"] == 1
 
 
 def test_the_message_says_who_issues_and_from_where(session):
@@ -232,6 +227,7 @@ def test_a_branch_without_address_travels_as_null(session):
         establishment_code="001",
         establishment_address=None,
         emission_point_code="001",
+        branch_id=POINT.branch_id,
     )
 
     message = _written(session, _event(None), None, PRODUCTS, point)
@@ -276,12 +272,11 @@ def test_the_contract_lists_the_codes_of_the_catalog():
     }
 
 
-def test_a_message_without_the_material_code_is_still_valid():
-    """Messages written before S4.6, still in the outbox or the topic"""
-    item = EXAMPLES["full-customer"]["payload"]["items"][0]
-
-    assert "construction_material_code" not in item
-    assert errors(SCHEMA, EXAMPLES["full-customer"]) == []
+def test_every_line_says_its_material_code():
+    """null when the product isn't a construction material: never omitted"""
+    for example in EXAMPLES.values():
+        for item in example["payload"]["items"]:
+            assert "construction_material_code" in item
 
 
 def test_the_payments_add_up_to_the_total(session):
@@ -321,16 +316,6 @@ def test_examples_match_the_contract(name):
     assert errors(SCHEMA, EXAMPLES[name]) == []
 
 
-@pytest.mark.parametrize("name", sorted(V2_EXAMPLES))
-def test_v2_examples_still_match_v2(name):
-    assert errors(V2_SCHEMA, V2_EXAMPLES[name]) == []
-
-
-@pytest.mark.parametrize("name", sorted(V1_EXAMPLES))
-def test_v1_examples_still_match_v1(name):
-    assert errors(V1_SCHEMA, V1_EXAMPLES[name]) == []
-
-
 def _set(path: str, value: Any) -> Callable[[dict], None]:
     *parents, key = path.split(".")
 
@@ -360,6 +345,10 @@ def _material_code(value: str) -> Callable[[dict], None]:
     return change
 
 
+def _drop_material_code(message: dict) -> None:
+    del message["payload"]["items"][0]["construction_material_code"]
+
+
 def _quantity(value: Any) -> Callable[[dict], None]:
     def change(message: dict) -> None:
         message["payload"]["items"][0]["quantity"] = value
@@ -387,13 +376,15 @@ def _rename_customer(message: dict) -> None:
     "change",
     [
         _drop("schema_version"),
-        _set("schema_version", 1),
+        _set("schema_version", 2),
         _drop("tenant_id"),
         _set("tenant_id", "default"),
         _drop("payload.issuer_ruc"),
         _set("payload.establishment_code", "1"),
         _set("payload.emission_point_code", "000"),
         _drop("payload.establishment_address"),
+        _drop("payload.branch_id"),
+        _set("payload.branch_id", None),
         _rename_customer,
         _drop("payload.payments"),
         _set("payload.total", 26.79),
@@ -402,6 +393,7 @@ def _rename_customer(message: dict) -> None:
         _set("payload.source", "web"),
         _set("payload.undocumented", True),
         _material_code("CEMENTO"),
+        _drop_material_code,
         _quantity(2),
         _quantity("2.5000001"),
         _quantity("-1"),
@@ -415,6 +407,8 @@ def _rename_customer(message: dict) -> None:
         "establishment-not-three-digits",
         "emission-point-000",
         "address-omitted",
+        "no-branch",
+        "branch-null",
         "renamed-field",
         "missing-field",
         "amount-as-number",
@@ -423,6 +417,7 @@ def _rename_customer(message: dict) -> None:
         "unknown-source",
         "undocumented-field",
         "unknown-material-code",
+        "material-code-omitted",
         "quantity-as-number",
         "quantity-with-seven-decimals",
         "negative-quantity",

@@ -1,7 +1,6 @@
-"""credit_notes.requested v2 and credit_notes.results v1: what core writes to the
+"""credit_notes.requested v1 and credit_notes.results v1: what core writes to the
 outbox matches the contract, with its amounts adding up to what it credits, and core
-applies each example of the results. The v1 examples of the request still match v1:
-faclab-invoicing keeps accepting them during the transition."""
+applies each example of the results."""
 
 import copy
 from collections.abc import Iterator
@@ -39,10 +38,8 @@ from src.shared.infra.outbox.models import OutboxMessageModel
 from src.shared.infra.outbox.writer import OutboxWriter
 from tests.contract.contracts import errors, examples, validator
 
-SCHEMA = validator("credit_notes.requested", 2)
-EXAMPLES = examples("credit_notes.requested", 2)
-V1_SCHEMA = validator("credit_notes.requested", 1)
-V1_EXAMPLES = examples("credit_notes.requested", 1)
+SCHEMA = validator("credit_notes.requested")
+EXAMPLES = examples("credit_notes.requested")
 RESULTS_SCHEMA = validator("credit_notes.results")
 RESULTS = examples("credit_notes.results")
 
@@ -165,11 +162,6 @@ def test_the_examples_cover_a_refund_and_a_cancelled_sale():
     }
 
 
-@pytest.mark.parametrize("name", sorted(V1_EXAMPLES))
-def test_v1_examples_still_match_v1(name):
-    assert errors(V1_SCHEMA, V1_EXAMPLES[name]) == []
-
-
 def test_a_refund_written_to_the_outbox_matches_the_contract(session):
     items = _two_rates()
     refund, note = _refund_with_note(items, "100", "4")
@@ -177,7 +169,7 @@ def test_a_refund_written_to_the_outbox_matches_the_contract(session):
     message = _written(session, _build(note, refund, items))
 
     assert errors(SCHEMA, message) == []
-    assert message["schema_version"] == 2
+    assert message["schema_version"] == 1
     assert message["tenant_id"] == str(POINT.tenant_id)
     assert message["aggregate_id"] == 31
     payload = message["payload"]
@@ -235,6 +227,7 @@ def test_a_branch_without_address_travels_as_null(session, point_address):
         establishment_code="001",
         establishment_address=point_address,
         emission_point_code="001",
+        branch_id=POINT.branch_id,
     )
 
     message = _written(session, _build(note, refund, items, point=point))
@@ -286,10 +279,12 @@ def test_the_contract_lists_the_codes_of_the_catalog():
     }
 
 
-def test_a_message_without_the_material_code_is_still_valid():
-    """Messages written before S4.6, still in the outbox or the topic"""
-    assert "construction_material_code" not in EXAMPLES["refund"]["payload"]["items"][0]
-    assert errors(SCHEMA, EXAMPLES["refund"]) == []
+def test_a_line_without_the_material_code_breaks_the_contract():
+    """null when the product isn't a construction material: never omitted"""
+    payload = copy.deepcopy(EXAMPLES["refund"]["payload"])
+    del payload["items"][0]["construction_material_code"]
+
+    assert errors(SCHEMA, {**EXAMPLES["refund"], "payload": payload}) != []
 
 
 @pytest.mark.parametrize(
@@ -334,12 +329,31 @@ def test_a_field_without_documenting_breaks_the_contract():
     assert errors(SCHEMA, message) != []
 
 
-@pytest.mark.parametrize("field", ["reason", "invoice_id", "items", "total"])
+@pytest.mark.parametrize(
+    "field", ["reason", "invoice_id", "items", "total", "branch_id"]
+)
 def test_a_missing_field_breaks_the_contract(field):
     payload = dict(EXAMPLES["refund"]["payload"])
     del payload[field]
 
     assert errors(SCHEMA, {**EXAMPLES["refund"], "payload": payload}) != []
+
+
+def test_the_branch_is_never_null():
+    payload = {**EXAMPLES["refund"]["payload"], "branch_id": None}
+
+    assert errors(SCHEMA, {**EXAMPLES["refund"], "payload": payload}) != []
+
+
+@pytest.mark.parametrize("version", [None, 2])
+def test_another_version_breaks_the_contract(version):
+    message = copy.deepcopy(EXAMPLES["refund"])
+    if version is None:
+        del message["schema_version"]
+    else:
+        message["schema_version"] = version
+
+    assert errors(SCHEMA, message) != []
 
 
 @pytest.mark.parametrize("quantity", [1, "1.0000001", "-1", "2,5"])

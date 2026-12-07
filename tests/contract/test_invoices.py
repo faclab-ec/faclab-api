@@ -39,8 +39,8 @@ def command_handler(monkeypatch, in_tenant) -> MagicMock:
     return handler
 
 
-def test_the_examples_cover_what_core_acts_on():
-    assert {"invoice-authorized", "invoice-rejected"} <= set(EXAMPLES)
+def test_the_examples_cover_both_results():
+    assert set(EXAMPLES) == {"invoice-authorized", "invoice-rejected"}
 
 
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
@@ -49,9 +49,9 @@ def test_examples_match_the_contract(name):
 
 
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
-def test_core_acts_only_on_the_sris_answer(command_handler, name):
+def test_core_acts_on_the_sris_answer(command_handler, name):
     """Authorized: the sale is invoiced. Rejected: its invoice stops being
-    pending (S3.3). Any other step is ignored"""
+    pending (S3.3)"""
     message = EXAMPLES[name]
 
     handle_invoice_message(message)
@@ -59,29 +59,50 @@ def test_core_acts_only_on_the_sris_answer(command_handler, name):
     ids = {"sale_id": int(message["saleId"]), "invoice_id": message["invoiceId"]}
     if message["type"] == "InvoiceAuthorized":
         command_handler.handle.assert_called_once_with(InvoiceSaleCommand(**ids))
-    elif message["type"] == "InvoiceRejected":
+    else:
         # With the SRI's reason (S3.4), which the sale shows
         command_handler.handle.assert_called_once_with(
             RejectSaleInvoiceCommand(**ids, reason=message["reason"])
         )
-    else:
-        command_handler.handle.assert_not_called()
 
 
-def test_the_reason_is_optional():
-    """Messages from before S3.4 carry none"""
+def test_a_rejection_always_says_its_reason():
+    """null when the SRI gave none, never omitted"""
     message = dict(EXAMPLES["invoice-rejected"])
-    del message["reason"]
 
-    assert errors(SCHEMA, message) == []
     assert errors(SCHEMA, {**message, "reason": None}) == []
     assert errors(SCHEMA, {**message, "reason": 45}) != []
+    del message["reason"]
+    assert errors(SCHEMA, message) != []
 
 
-def test_a_message_from_before_v1_is_handled_as_v1(command_handler):
+def test_an_authorization_carries_no_reason():
+    message = {**EXAMPLES["invoice-authorized"], "reason": None}
+
+    assert errors(SCHEMA, message) != []
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("type", "InvoiceSigned"),
+        ("status", "signed"),
+        ("status", "rejected"),
+        ("schema_version", 2),
+    ],
+    ids=["intermediate-type", "intermediate-status", "status-of-other-type", "v2"],
+)
+def test_only_the_results_of_v1_match_the_contract(field, value):
+    message = {**EXAMPLES["invoice-authorized"], field: value}
+
+    assert errors(SCHEMA, message) != []
+
+
+def test_a_message_without_version_is_dropped(command_handler):
     message = dict(EXAMPLES["invoice-authorized"])
     del message["schema_version"]
 
+    assert errors(SCHEMA, message) != []
     handle_invoice_message(message)
 
-    command_handler.handle.assert_called_once()
+    command_handler.handle.assert_not_called()

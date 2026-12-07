@@ -194,6 +194,7 @@ def _authorize(tenant_id: UUID, sale_id: int) -> None:
     with tenant_scope(TenantContext(tenant_id, TenantSource.MESSAGE)):
         handle_invoice_message(
             {
+                "schema_version": 1,
                 "type": "InvoiceAuthorized",
                 "invoiceId": f"invoice-{sale_id}",
                 "saleId": str(sale_id),

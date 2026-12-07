@@ -97,7 +97,7 @@ Idempotency-Key: <uuid>
 - La respuesta trae el pago `CREDIT` con `termDays` (el plazo) y la venta en `PENDING` o `PARTIAL`.
 - La cotización cobrada (`quoteId`) admite crédito igual.
 - La factura lleva la parte a crédito como `formaPago` 20 con `plazo` y `unidadTiempo` `dias`
-  (`sales.confirmed` v3, ver `contracts/CHANGELOG.md`).
+  (`sales.confirmed` v1, ver `contracts/README.md`).
 
 ### 2.3 Devolución de una venta a crédito
 

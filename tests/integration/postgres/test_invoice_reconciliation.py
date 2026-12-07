@@ -91,6 +91,7 @@ def _handle(message: dict, tenant_id: UUID) -> None:
 
 def _authorized(sale_id: int, invoice_id: str) -> dict:
     return {
+        "schema_version": 1,
         "type": "InvoiceAuthorized",
         "invoiceId": invoice_id,
         "saleId": str(sale_id),
