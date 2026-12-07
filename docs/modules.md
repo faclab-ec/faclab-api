@@ -598,7 +598,7 @@ caja es `receivable:write`) y, en el POS, `/api/pos/customer-accounts` y `/api/p
 (`src/receivables/app/credit.py`), en la transaccion de la venta, bloquea la fila del cliente (despues
 del stock y antes del contador), exige un cliente activo con cupo (`CUSTOMER_WITHOUT_CREDIT`), que lo
 que debe mas el credito no pase el cupo (`CREDIT_LIMIT_EXCEEDED`) y abre la cuenta con su plazo; el
-pago lleva `term_days`, que viaja a la factura (`sales.confirmed` v3). La venta queda `PENDING` o
+pago lleva `term_days`, que viaja a la factura (`sales.confirmed` v1). La venta queda `PENDING` o
 `PARTIAL` y pasa a `PAID` cuando su cuenta se salda.
 
 **Abonos:** FIFO (la cuenta que vence antes primero) o manuales por cuenta; bloquean al cliente y sus

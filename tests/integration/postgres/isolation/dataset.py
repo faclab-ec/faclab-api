@@ -476,6 +476,7 @@ def _credit_note(api: Api, ids: Ids, tenant_id: UUID) -> int:
         with tenant_scope(TenantContext(tenant_id, TenantSource.MESSAGE)):
             handle_invoice_message(
                 {
+                    "schema_version": 1,
                     "type": "InvoiceAuthorized",
                     "invoiceId": f"{ids['marker']}-invoice",
                     "saleId": str(sale["id"]),

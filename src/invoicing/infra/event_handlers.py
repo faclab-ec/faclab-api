@@ -4,7 +4,7 @@ Cada venta confirmada (admin o POS) se publica en el topic `sales.confirmed` con
 los datos del cliente y de los productos que necesita la factura. El mensaje se
 guarda en el outbox dentro de la transacción de la venta: solo llega a Kafka si
 la venta se confirma de verdad. Su forma es el contrato
-`contracts/events/sales.confirmed/v2.schema.json`, que `tests/contract` verifica.
+`contracts/events/sales.confirmed/v1.schema.json`, que `tests/contract` verifica.
 
 El mensaje dice quién emite y desde dónde: la empresa (`tenant_id`, que también
 es la clave del mensaje en Kafka), su RUC, el establecimiento y la dirección de
@@ -32,7 +32,7 @@ Nota de crédito (S4.5): una devolución completada de una venta facturada la pi
 en su transacción; la de una venta aún sin autorizar, cuando se autoriza
 (`SaleInvoiced`). El mensaje de `credit_notes.requested` dice qué se acredita y
 desde dónde; el comprador, el número y la fecha de la factura los pone
-faclab-invoicing (contrato `contracts/events/credit_notes.requested/v1`).
+faclab-invoicing (contrato `contracts/events/credit_notes.requested/v1.schema.json`).
 """
 
 from collections.abc import Iterable, Sequence
@@ -84,13 +84,12 @@ from src.shared.infra.outbox.writer import OutboxWriter
 from src.tenancy.app.repositories import TenantRepository
 
 SALES_CONFIRMED_TOPIC = "sales.confirmed"
-# Versión del esquema en contracts/events/sales.confirmed/ (ver contracts/README.md):
-# v3 desde S5.1, con la cantidad como texto decimal
-SALES_CONFIRMED_SCHEMA_VERSION = 3
+# Versión del esquema en contracts/events/sales.confirmed/ (ver contracts/README.md)
+SALES_CONFIRMED_SCHEMA_VERSION = 1
 
 CREDIT_NOTES_REQUESTED_TOPIC = "credit_notes.requested"
-# Versión del esquema en contracts/events/credit_notes.requested/: v2 desde S5.1
-CREDIT_NOTES_REQUESTED_SCHEMA_VERSION = 2
+# Versión del esquema en contracts/events/credit_notes.requested/
+CREDIT_NOTES_REQUESTED_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -103,7 +102,7 @@ class IssuingPoint:
     establishment_address: str | None
     emission_point_code: str
     # The branch's id in core: the public API filters invoices by it (S6.3)
-    branch_id: int | None = None
+    branch_id: int
 
 
 def issuing_point(
@@ -146,7 +145,7 @@ def _issuing_point(
         establishment_code=branch.establishment_code,
         establishment_address=branch.address,
         emission_point_code=point.code,
-        branch_id=branch.id,
+        branch_id=branch.require_id(),
     )
 
 

@@ -329,7 +329,7 @@ sequenceDiagram
 | API | `TenantContext` (S2.2; `AuthMiddleware` lo fija desde el `tid`) y `BranchContext` (S2.5) en el scope de wireup; el repositorio base asigna y filtra en los modelos con `__tenant_scoped__` |
 | Base de datos | `set_config('app.tenant_id', tid, true)` (= `SET LOCAL`) en `after_begin` de la sesión (S2.2); RLS como segunda barrera (S2.4) |
 | Eventos de dominio | Cada `DomainEvent` lleva `tenant_id` del contexto (S2.2) |
-| Outbox y Kafka | Columna `tenant_id` y header `faclab-tenant-id` (S2.2); `tenant_id` como clave de partición y en el sobre de `sales.confirmed` v2 (ADR-0006, S2.8) |
+| Outbox y Kafka | Columna `tenant_id` y header `faclab-tenant-id` (S2.2); `tenant_id` como clave de partición y en el sobre de `sales.confirmed` (ADR-0006, S2.8) |
 | Consumidores | Abren el contexto con el header `faclab-tenant-id` o el `tenant_id` del sobre antes de llamar al handler (S2.2). Sin empresa, el mensaje se procesa sin contexto: el handler de `invoices` lo descarta (desde S2.8 faclab-invoicing envía el header) |
 | Tareas periódicas | Recorren empresas explícitamente y abren un contexto por empresa (`create_sync_scope(tenant=...)`) |
 | Archivos | Claves `tenants/{tenant_id}/...` en el almacenamiento de objetos; nunca rutas que el cliente arme |

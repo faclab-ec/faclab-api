@@ -2,7 +2,7 @@
 
 - **Estado:** aceptado (2026-10-15, implementado en S1.6; `sales.confirmed` v2 con empresa en S2.8;
   v3 y `credit_notes.requested` v2 con cantidades decimales en S5.1; excepción hasta el piloto en
-  S5.5)
+  S5.5; todos los mensajes consolidados en v1 el 2026-12-07)
 - **Relacionado:** [ADR-0005](0005-kafka-outbox-y-consumidores-idempotentes.md), [ADR-0009](0009-webhooks-firmados.md)
 
 ## Contexto
@@ -103,3 +103,22 @@ con los mismos esquemas. Desde el piloto vuelve a regir el punto 4 sin excepcion
 
 - Primera aplicación: `sales.confirmed` v3 admite `CREDIT` en `payments[].method` y `term_days` en
   ese pago (S5.5). Detalle y orden de despliegue en `contracts/CHANGELOG.md`.
+
+## Consolidación en v1 (2026-12-07)
+
+Antes del piloto, todos los contratos vuelven a una sola versión inicial, **v1**, con la forma
+vigente: la v3 de `sales.confirmed` y la v2 de `credit_notes.requested` pasan a ser su v1, y se borran
+los esquemas, los ejemplos y el código de las versiones anteriores (en facturación, las conversiones
+de v1 y v2 y `SALES_V1_TENANT_ID`). Las secciones de implementación de arriba quedan como historia.
+
+- Se quitan las tolerancias para mensajes viejos: `branch_id` y `construction_material_code` son
+  obligatorios en los dos mensajes del core, `invoices` solo admite sus dos resultados
+  (`InvoiceAuthorized` e `InvoiceRejected`), y `reason` va siempre en el rechazo.
+- **Ya no rige** «un mensaje sin `schema_version` se lee como v1» (punto 4): el campo es obligatorio
+  y su ausencia se trata como una versión desconocida.
+- `invoices` sigue sin el envelope completo del punto 1; adoptarlo será su v2.
+- Como `schema_version: 1` cambia de significado, core y facturación se despliegan juntos y cada uno
+  exige la versión nueva del otro en la matriz de compatibilidad de faclab-infra. Detalle en
+  `contracts/CHANGELOG.md`.
+- La excepción hasta el piloto sigue vigente; desde el piloto, cada cambio incompatible vuelve a
+  crear `schema_version` + 1 a partir de esta v1.

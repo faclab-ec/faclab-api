@@ -1,5 +1,5 @@
 """Integration with faclab-invoicing against PostgreSQL: the `sales.confirmed`
-message follows its v2 contract (tenant, RUC, establishment and emission point
+message follows its contract (tenant, RUC, establishment and emission point
 of the sale) and carries the invoice amounts, an authorized
 invoice from the `invoices` topic marks the sale as invoiced, a rejected one
 shows its reason, a sale waiting for its invoice is not cancelled, and a
@@ -92,6 +92,7 @@ REASON = "ERROR 45 : ERROR SECUENCIAL REGISTRADO : La clave de acceso ya fue reg
 
 def _authorized(sale_id: int, invoice_id: str = "3f6c1a52-invoice") -> dict:
     return {
+        "schema_version": 1,
         "type": "InvoiceAuthorized",
         "invoiceId": invoice_id,
         "saleId": str(sale_id),
@@ -132,7 +133,7 @@ def test_sales_confirmed_lines_add_up_to_the_charged_total(
     assert discounts == Decimal("1.00")
 
 
-def test_sales_confirmed_follows_the_v2_contract(
+def test_sales_confirmed_follows_the_contract(
     pos, client, admin, db_session: Session, monkeypatch, tenant
 ):
     monkeypatch.setattr(config, "KAFKA_ENABLED", True)
@@ -145,7 +146,7 @@ def test_sales_confirmed_follows_the_v2_contract(
     final_consumer, without_contact = db_session.scalars(
         select(OutboxMessageModel).order_by(OutboxMessageModel.id)
     )
-    schema = validator("sales.confirmed", 3)
+    schema = validator("sales.confirmed")
     assert errors(schema, final_consumer.payload) == []
     assert errors(schema, without_contact.payload) == []
     assert final_consumer.payload["payload"]["customer"] is None
@@ -186,7 +187,7 @@ def test_a_construction_material_reaches_the_message_with_its_code(
     _checkout((cashier, [plain, material]), [1, 1])
 
     [message] = db_session.scalars(select(OutboxMessageModel))
-    assert errors(validator("sales.confirmed", 3), message.payload) == []
+    assert errors(validator("sales.confirmed"), message.payload) == []
     assert [
         (item["sku"], item["construction_material_code"])
         for item in message.payload["payload"]["items"]

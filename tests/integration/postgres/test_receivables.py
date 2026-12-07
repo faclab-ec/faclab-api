@@ -387,7 +387,7 @@ def test_the_invoice_of_a_sale_on_credit_says_its_terms(
         select(OutboxMessageModel).order_by(OutboxMessageModel.id)
     ).all()
     assert len(messages) == 2
-    schema = validator("sales.confirmed", 3)
+    schema = validator("sales.confirmed")
     for message in messages:
         assert errors(schema, message.payload) == []
         assert message.payload["payload"]["payments"] == [

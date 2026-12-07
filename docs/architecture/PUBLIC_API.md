@@ -211,8 +211,8 @@ El administrador de la empresa gestiona todos los endpoints, de la empresa y de 
 
 Caddy enruta `/api/v1/invoices*` a invoicing y el resto a core, bajo un solo dominio y un solo token
 (S8.1). Cada documento de facturación guarda la sucursal de su venta (`branch_id` de
-`sales.confirmed` v3 y `credit_notes.requested` v2, desde S6.3): los recibidos antes no la tienen y
-solo los ve un cliente sin límite de sucursales.
+`sales.confirmed` y `credit_notes.requested`, desde S6.3): los recibidos antes no la tienen y solo
+los ve un cliente sin límite de sucursales.
 
 **Pagos.** La venta de la API llega pagada en línea: no entra en ninguna caja ni queda a crédito
 (`CASH` y `CREDIT` no se aceptan). `POST /api/v1/sales/{id}/payments`, previsto en el diseño

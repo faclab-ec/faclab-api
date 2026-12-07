@@ -65,6 +65,7 @@ def message_tenant(in_tenant):
 
 def _message(**overrides) -> dict:
     return {
+        "schema_version": 1,
         "type": "InvoiceAuthorized",
         "invoiceId": "inv-1",
         "saleId": "42",

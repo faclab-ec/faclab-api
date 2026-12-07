@@ -301,8 +301,9 @@
   marcha del piloto (S9.x) o con S4.1.
 - **Base local de facturación** (detectado en S2.8). La migración `1792581513940_multi-company` vuelve
   a crear las tablas vacías: tras `npm run migrate up` hay que volver a guardar el perfil fiscal de
-  cada empresa y subir su certificado. Los mensajes `sales.confirmed` v1 que queden en el topic local
-  solo se facturan con `SALES_V1_TENANT_ID`.
+  cada empresa y subir su certificado. Desde que los contratos se consolidaron en v1 (2026-12), los
+  mensajes de versiones anteriores que queden en el topic local van a los `dead_letters` de
+  facturación y se descartan.
 - **Clave de partición en Kafka** (hecho en S2.8 y S3.4). El relay del core y faclab-invoicing usan el
   `tenant_id` como clave, y `faclab-infra/scripts/create-topics.sh` crea los tópicos con 6 particiones
   (S3.4). Hecho en S8.1: el servicio `kafka-topics` del stack de producción lo corre antes de los

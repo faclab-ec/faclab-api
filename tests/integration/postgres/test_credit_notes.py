@@ -30,7 +30,7 @@ from tests.integration.postgres.api import (
     make_warehouse,
 )
 
-SCHEMA = validator("credit_notes.requested", 2)
+SCHEMA = validator("credit_notes.requested")
 INVOICE_ID = "3f6c1a52-0000-5000-8000-000000000001"
 DOCUMENT_ID = "2f3a4b5c-6d7e-5f80-9a1b-2c3d4e5f6a7b"
 ACCESS_CODE = "0211202604179999999000110010020000000121234567811"
@@ -58,6 +58,7 @@ class Pos:
         with tenant_scope(TenantContext(self.tenant, TenantSource.MESSAGE)):
             handle_invoice_message(
                 {
+                    "schema_version": 1,
                     "type": f"Invoice{kind}",
                     "invoiceId": INVOICE_ID,
                     "saleId": str(sale_id),

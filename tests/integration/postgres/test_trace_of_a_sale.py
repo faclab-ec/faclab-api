@@ -140,6 +140,7 @@ def test_a_sale_and_its_invoice_are_one_trace(
         trace_flags=TraceFlags(TraceFlags.SAMPLED),
     )
     authorized = {
+        "schema_version": 1,
         "type": "InvoiceAuthorized",
         "invoiceId": str(uuid.uuid4()),
         "saleId": str(sale["id"]),

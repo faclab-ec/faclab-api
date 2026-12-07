@@ -464,6 +464,7 @@ def _invoice_result(w: World, sale_id: int, event_type: str, status: str) -> Non
     with tenant_scope(TenantContext(w.tenant, TenantSource.MESSAGE)):
         handle_invoice_message(
             {
+                "schema_version": 1,
                 "type": event_type,
                 "invoiceId": "3f6c1a52-invoice",
                 "saleId": str(sale_id),

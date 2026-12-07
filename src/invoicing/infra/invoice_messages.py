@@ -46,7 +46,7 @@ logger = structlog.get_logger(__name__)
 INVOICES_TOPIC = "invoices"
 INVOICE_AUTHORIZED = "InvoiceAuthorized"
 INVOICE_REJECTED = "InvoiceRejected"
-# Versiones del contrato que este consumidor entiende; sin el campo es v1
+# Versiones del contrato que este consumidor entiende; sin el campo no se procesa
 SUPPORTED_SCHEMA_VERSIONS = (1,)
 
 
@@ -59,7 +59,7 @@ def handle_invoice_message(message: dict[str, Any]) -> None:
     que el consumidor lo reintente.
     """
     event_type = message.get("type")
-    schema_version = message.get("schema_version", 1)
+    schema_version = message.get("schema_version")
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         # faclab-invoicing publica una versión nueva solo cuando core ya la
         # acepta (contracts/README.md); reintentar no la vuelve legible
