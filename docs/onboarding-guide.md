@@ -6,18 +6,34 @@ producción. Sesión S8.5; decisiones en [ADR-0013](architecture/ADR/0013-operad
 ## 1. Quién es operador
 
 El equipo de Faclab entra a la consola de plataforma (`/platform` en la web) con un usuario que tiene
-una fila en `platform_operators`. Se agrega con la CLI, en el servidor, nunca por HTTP:
+una fila en `platform_operators`. Un operador **no pertenece a ninguna empresa**
+([ADR-0013](architecture/ADR/0013-operadores-de-plataforma-y-consola.md)): es un usuario global sin
+membresías. Se administra con la CLI, en el servidor, nunca por HTTP:
 
 ```bash
+make platform args="operator-create --username ana --email ana@faclab.ec --full-name 'Ana Pérez' --by <quien lo hace>"
 make platform args="operator-add --username ana --by <quien lo hace>"
 make platform args="operators"
 make platform args="operator-remove --username ana --by <quien lo hace>"
 ```
 
-El usuario debe existir (cualquier usuario de la plataforma). Entra con su contraseña de siempre y,
-siempre, un código de su app autenticadora (S9.5): la consola no acepta un ingreso sin segundo factor.
-El token dura 15 minutos y no se renueva: al vencer, se ingresa de nuevo. Quitar a un operador rige de
-inmediato.
+- **`operator-create`** crea el usuario, sin empresa, y lo hace operador. Así nace el **primer
+  operador** de una plataforma recién instalada, que todavía no tiene ningún usuario. La contraseña se
+  pide dos veces en la terminal, sin mostrarla (en un script, la variable `OPERATOR_PASSWORD`; nunca
+  como argumento). Cumple la política de contraseñas y no es temporal: el operador la elige porque no
+  tiene una empresa donde cambiarla. Si el usuario o el correo ya existen, no crea nada.
+- **`operator-add`** hace operador a un usuario que ya existe (o reactiva a uno que se quitó).
+
+En producción, desde la imagen: `stack.sh compose run --rm --no-deps core-migrate python -m
+src.platform_console.cli operator-create ...` (el README de producción de faclab-infra).
+
+El operador entra con su contraseña y, siempre, un código de su app autenticadora (S9.5): la consola
+no acepta un ingreso sin segundo factor. El token dura 15 minutos y no se renueva: al vencer, se
+ingresa de nuevo. Quitar a un operador rige de inmediato.
+
+Un operador sin empresa todavía no puede cambiar su contraseña ni generar códigos de recuperación
+nuevos desde la web (esas pantallas viven dentro de una empresa). Si pierde el teléfono y sus códigos,
+otro operador le restablece el segundo factor con la CLI (sección 5).
 
 ### El segundo factor del operador
 
