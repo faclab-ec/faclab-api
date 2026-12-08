@@ -1015,6 +1015,18 @@ ROUTES: dict[str, Route] = {
     "POST /api/platform/auth/login/two-factor/enroll": Route(
         exempt="a platform operator, no tenant"
     ),
+    "POST /api/platform/account/change-password": Route(
+        exempt="a platform operator, no tenant"
+    ),
+    "GET /api/platform/account/two-factor": Route(
+        exempt="a platform operator, no tenant"
+    ),
+    "POST /api/platform/account/two-factor/recovery-codes": Route(
+        exempt="a platform operator, no tenant"
+    ),
+    "POST /api/platform/account/two-factor/disable": Route(
+        exempt="a platform operator, no tenant"
+    ),
     "GET /api/platform/tenants": Route(exempt="the console lists every tenant"),
     "POST /api/platform/tenants": Route(exempt="the console creates a tenant"),
     "GET /api/platform/tenants/{tenant_id}": Route(

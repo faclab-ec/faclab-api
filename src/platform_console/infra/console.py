@@ -21,6 +21,7 @@ from src.auth.domain.principals import PlatformPrincipal
 from src.auth.infra.models import UserModel
 from src.platform_console.infra.models import PlatformOperatorModel
 from src.shared.app.audit import AuditAction, AuditTrail
+from src.shared.domain.exceptions import BaseError
 from src.shared.domain.tenant import TenantContext, TenantSource
 from src.shared.infra.database import worker_session_maker
 from src.shared.infra.events.scope import create_sync_scope
@@ -41,7 +42,11 @@ class PlatformConsole:
     ) -> T:
         """Runs `action(scope)` in one faclab_worker transaction, in `tenant_id`
         when given. The operator must still be active: a token lives for
-        minutes, a deactivation applies at once"""
+        minutes, a deactivation applies at once.
+
+        Like a request's session, an error with `commit_transaction` keeps what
+        was written before it: a wrong code of the second factor is counted
+        (`login_failures`) although the operation fails"""
         with worker_session_maker()() as session:
             self._ensure_active(session, operator)
             context = (
@@ -54,8 +59,13 @@ class PlatformConsole:
                 if tenant_id is not None
                 else None
             )
-            with create_sync_scope(session, tenant=context) as scope:
-                result = action(scope)
+            try:
+                with create_sync_scope(session, tenant=context) as scope:
+                    result = action(scope)
+            except BaseError as error:
+                if error.commit_transaction:
+                    session.commit()
+                raise
             session.commit()
         return result
 
