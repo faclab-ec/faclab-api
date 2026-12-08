@@ -31,9 +31,16 @@ El operador entra con su contraseña y, siempre, un código de su app autenticad
 no acepta un ingreso sin segundo factor. El token dura 15 minutos y no se renueva: al vencer, se
 ingresa de nuevo. Quitar a un operador rige de inmediato.
 
-Un operador sin empresa todavía no puede cambiar su contraseña ni generar códigos de recuperación
-nuevos desde la web (esas pantallas viven dentro de una empresa). Si pierde el teléfono y sus códigos,
-otro operador le restablece el segundo factor con la CLI (sección 5).
+Su cuenta se maneja desde la propia consola, sin empresa: **Mi cuenta** (`/platform/account`) cambia la
+contraseña, genera códigos de recuperación nuevos y cambia de app autenticadora (rutas
+`/api/platform/account/...`). Cambiar la contraseña cierra las sesiones que tenga en empresas; el token
+de la consola sigue hasta que vence. Si pierde el teléfono y sus códigos, otro operador le restablece el
+segundo factor con la CLI (sección 5).
+
+La consola no acepta una contraseña temporal (`PASSWORD_CHANGE_REQUIRED`). Un operador nunca la tiene
+(`operator-create` pide una definitiva y ninguna empresa puede restablecer la de un operador); solo el
+administrador nuevo de una empresa, que primero la cambia al ingresar a ella. `operator-add` avisa si el
+usuario todavía tiene una.
 
 ### El segundo factor del operador
 
@@ -47,9 +54,10 @@ otro operador le restablece el segundo factor con la CLI (sección 5).
 4. Desde entonces, cada ingreso pide la contraseña y un código. Un operador que además trabaja en una
    empresa también lo da al entrar a ella.
 
-Si pierde el teléfono, entra con un código de recuperación y, desde **Seguridad y sesiones** (en la web
-de una empresa, si tiene una), desactiva el factor y vuelve a configurarlo con el teléfono nuevo. Si
-perdió también los códigos, otro operador lo restablece con la CLI (sección 5).
+Si pierde el teléfono, entra con un código de recuperación y, desde **Mi cuenta → Cambiar de app
+autenticadora**, confirma con la contraseña y otro código de recuperación: la consola se cierra y el
+siguiente ingreso muestra el QR para el teléfono nuevo. Si perdió también los códigos, otro operador lo
+restablece con la CLI (sección 5).
 
 ## 2. Alta de la empresa (consola)
 
@@ -116,8 +124,9 @@ fijado. No hay forma de volver al ambiente de pruebas. Un servidor con `NODE_ENV
 ## 5. Si algo falla
 
 - `PLATFORM_CONSOLE_ENABLED=false` oculta toda la consola (503); no afecta a ninguna empresa.
-- La contraseña de un operador es la de su usuario global: se restablece como la de cualquier usuario
-  ([auth-spec.md](auth-spec.md)).
+- La contraseña de un operador es la de su usuario global: la cambia él mismo desde **Mi cuenta** en la
+  consola. Ninguna empresa puede restablecerla (409 `USER_IS_PLATFORM_OPERATOR`, S9.3;
+  [auth-spec.md](auth-spec.md)).
 - **Restablecer un segundo factor** (S9.5) cuando alguien perdió el teléfono y sus códigos de
   recuperación. Lo hace el administrador de su empresa desde **Usuarios → Restablecer verificación**;
   le toca al soporte de Faclab, con la CLI, cuando es un operador, el único administrador de su empresa

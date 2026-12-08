@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from config import config
 from src.audit.infra.models import AuditLogModel
 from src.auth.domain.entities import Role
-from src.auth.infra.models import AuthSessionModel, UserModel
+from src.auth.infra.models import AuthSessionModel, LoginFailureModel, UserModel
 from src.auth.infra.password_hasher import BcryptPasswordHasher
 from src.platform_console.infra.models import PlatformOperatorModel
 from src.subscriptions.infra.guard import subscription_access
@@ -419,3 +419,138 @@ def test_an_existing_user_or_a_weak_password_creates_nothing(pg_engine, monkeypa
             session.scalar(select(UserModel.id).where(UserModel.username == "otra"))
             is None
         )
+
+
+def test_operator_add_warns_about_a_temporary_password(pg_engine, capsys):
+    from src.platform_console.cli import main
+
+    _user(pg_engine, "regular", operator=False)
+    with Session(bind=pg_engine) as session:
+        session.execute(update(UserModel).values(must_change_password=True))
+        session.commit()
+
+    assert main(["operator-add", "--username", "regular", "--by", "soporte"]) == 0
+
+    assert "temporary password" in capsys.readouterr().err
+
+
+# The operator's own account: no company needed (FQA-H-2)
+
+ACCOUNT = "/api/platform/account"
+
+
+def _reauth(engine: Engine, **overrides) -> dict:
+    return {"password": PASSWORD, "code": fresh_code(engine, "ops"), **overrides}
+
+
+def _login_with_recovery_code(client, code: str):
+    first = client.post(LOGIN, json={"username": "ops", "password": PASSWORD})
+    token = first.json()["data"]["twoFactorToken"]
+    return client.post(
+        f"{LOGIN}/two-factor",
+        json={"recoveryCode": code},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_the_operator_changes_its_own_password(client, pg_engine, operator):
+    change = f"{ACCOUNT}/change-password"
+
+    wrong = client.post(
+        change,
+        json={"currentPassword": "not-mine-1", "newPassword": STRONG_PASSWORD},
+        headers=operator,
+    )
+    weak = client.post(
+        change,
+        json={"currentPassword": PASSWORD, "newPassword": "faclab-consola-2026"},
+        headers=operator,
+    )
+    changed = client.post(
+        change,
+        json={"currentPassword": PASSWORD, "newPassword": STRONG_PASSWORD},
+        headers=operator,
+    )
+
+    assert (wrong.status_code, _code(wrong)) == (401, "INVALID_CREDENTIALS")
+    assert (weak.status_code, _code(weak)) == (422, "WEAK_PASSWORD")
+    assert changed.status_code == 204, changed.text
+    assert _login(client, pg_engine).status_code == 401
+    assert _login(client, pg_engine, password=STRONG_PASSWORD).status_code == 200
+
+
+def test_new_recovery_codes_replace_the_previous_ones(client, pg_engine, operator):
+    codes = f"{ACCOUNT}/two-factor/recovery-codes"
+
+    first = client.post(codes, json=_reauth(pg_engine), headers=operator)
+    assert first.status_code == 200, first.text
+    old = first.json()["data"]["recoveryCodes"]
+    second = client.post(
+        codes,
+        json={"password": PASSWORD, "recoveryCode": old[0]},
+        headers=operator,
+    )
+    assert second.status_code == 200, second.text
+    new = second.json()["data"]["recoveryCodes"]
+
+    assert len(old) == len(new) == 10
+    refused = _login_with_recovery_code(client, old[1])
+    assert (refused.status_code, _code(refused)) == (401, "INVALID_TWO_FACTOR_CODE")
+    assert _login_with_recovery_code(client, new[0]).status_code == 200
+    status = client.get(f"{ACCOUNT}/two-factor", headers=operator).json()["data"]
+    assert status["recoveryCodesLeft"] == 9
+
+
+def test_turning_the_factor_off_sets_it_up_again_at_the_next_login(
+    client, pg_engine, operator
+):
+    disable = f"{ACCOUNT}/two-factor/disable"
+    status = client.get(f"{ACCOUNT}/two-factor", headers=operator).json()["data"]
+    assert status["enabled"] is True and status["required"] is True
+
+    wrong = client.post(
+        disable, json=_reauth(pg_engine, password="not-mine-1"), headers=operator
+    )
+    assert (wrong.status_code, _code(wrong)) == (401, "INVALID_CREDENTIALS")
+    off = client.post(disable, json=_reauth(pg_engine), headers=operator)
+    assert off.status_code == 204, off.text
+
+    status = client.get(f"{ACCOUNT}/two-factor", headers=operator).json()["data"]
+    assert status["enabled"] is False and status["required"] is True
+    first = client.post(LOGIN, json={"username": "ops", "password": PASSWORD})
+    assert first.json()["data"]["step"] == "enroll"
+
+
+def test_a_wrong_code_counts_for_the_lockout(client, pg_engine, operator):
+    """The console's transaction keeps the failed attempt although the request
+    fails, like a company's request does"""
+    codes = f"{ACCOUNT}/two-factor/recovery-codes"
+    for _ in range(config.LOGIN_MAX_FAILURES_PER_USER):
+        wrong = client.post(
+            codes, json=_reauth(pg_engine, code="000000"), headers=operator
+        )
+        assert (wrong.status_code, _code(wrong)) == (401, "INVALID_TWO_FACTOR_CODE")
+
+    with Session(bind=pg_engine) as session:
+        failures = session.scalars(
+            select(LoginFailureModel).where(LoginFailureModel.username == "ops")
+        ).all()
+    assert len(failures) == config.LOGIN_MAX_FAILURES_PER_USER
+    locked = client.post(codes, json=_reauth(pg_engine), headers=operator)
+    assert (locked.status_code, _code(locked)) == (429, "LOGIN_LOCKED")
+
+
+def test_a_removed_operator_cannot_touch_its_account(client, pg_engine, operator):
+    with Session(bind=pg_engine) as session:
+        session.execute(update(PlatformOperatorModel).values(is_active=False))
+        session.commit()
+
+    status = client.get(f"{ACCOUNT}/two-factor", headers=operator)
+    change = client.post(
+        f"{ACCOUNT}/change-password",
+        json={"currentPassword": PASSWORD, "newPassword": STRONG_PASSWORD},
+        headers=operator,
+    )
+
+    assert (status.status_code, _code(status)) == (403, "PERMISSION_DENIED")
+    assert (change.status_code, _code(change)) == (403, "PERMISSION_DENIED")

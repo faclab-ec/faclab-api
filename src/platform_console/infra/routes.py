@@ -5,15 +5,31 @@ from fastapi import APIRouter, Depends, Query, Request
 from wireup import Injected
 
 from config import config
+from src.auth.app.commands.change_password import (
+    ChangePasswordCommand,
+    ChangePasswordCommandHandler,
+)
+from src.auth.app.commands.two_factor import (
+    DisableTwoFactorCommand,
+    DisableTwoFactorCommandHandler,
+    GetMyTwoFactorQuery,
+    GetMyTwoFactorQueryHandler,
+    RegenerateRecoveryCodesCommand,
+    RegenerateRecoveryCodesCommandHandler,
+)
 from src.auth.app.services.two_factor import TwoFactorSetup
 from src.auth.domain.exceptions import InvalidTokenError, PlatformConsoleDisabledError
 from src.auth.domain.principals import PlatformPrincipal
 from src.auth.infra.dependencies import get_platform_principal
 from src.auth.infra.validators import (
+    ChangePasswordRequest,
+    RecoveryCodesResponse,
     TwoFactorChallengeResponse,
     TwoFactorCodeRequest,
     TwoFactorEnrollRequest,
+    TwoFactorReauthRequest,
     TwoFactorSetupResponse,
+    TwoFactorStatusResponse,
 )
 from src.data_protection.app.commands.offboarding import (
     CancelOffboardingCommand,
@@ -135,6 +151,52 @@ class PlatformRouter:
             summary="Turn an operator's second factor on and log in",
             responses=RESPONSES_COMMAND,
         )(self.login_two_factor_enroll)
+        # The operator's own account: an operator may belong to no company, so
+        # the console offers what a company's "Security and sessions" does
+        self.router.post(
+            "/account/change-password",
+            status_code=204,
+            summary="Change the operator's own password",
+            description=(
+                "Asks for the current password (`INVALID_CREDENTIALS`, 401). The "
+                "new one follows the policy (S9.4): `WEAK_PASSWORD` (422) with "
+                "its `reason`. Every session of the user in a company ends; the "
+                "console's token has no session and lasts until it expires."
+            ),
+            responses=RESPONSES_COMMAND,
+            dependencies=guard,
+        )(self.change_password)
+        self.router.get(
+            "/account/two-factor",
+            response_model=DataResponse[TwoFactorStatusResponse],
+            summary="The operator's own second factor",
+            responses=RESPONSES_QUERY,
+            dependencies=guard,
+        )(self.two_factor_status)
+        self.router.post(
+            "/account/two-factor/recovery-codes",
+            response_model=DataResponse[RecoveryCodesResponse],
+            summary="New recovery codes for the operator; the previous ones stop working",
+            description=(
+                "Asks for the password and a code of the app or a recovery code: "
+                "`INVALID_CREDENTIALS` or `INVALID_TWO_FACTOR_CODE` (401). A wrong "
+                "code counts for the login's lockout."
+            ),
+            responses=RESPONSES_COMMAND,
+            dependencies=guard,
+        )(self.two_factor_recovery_codes)
+        self.router.post(
+            "/account/two-factor/disable",
+            status_code=204,
+            summary="Turn the operator's second factor off, to set it up again",
+            description=(
+                "Asks for the password and a code of the app or a recovery code. "
+                "The console always asks for it, so the next login sets it up "
+                "again (a new phone). The token in use lasts until it expires."
+            ),
+            responses=RESPONSES_COMMAND,
+            dependencies=guard,
+        )(self.two_factor_disable)
         self.router.get(
             "/tenants",
             response_model=DataResponse[TenantListResponse],
@@ -294,6 +356,82 @@ class PlatformRouter:
                 login=_platform_token(result.login),
             ),
             meta=meta,
+        )
+
+    def change_password(
+        self,
+        console: Injected[PlatformConsole],
+        body: ChangePasswordRequest,
+        operator: PlatformPrincipal = Depends(get_platform_principal),
+    ) -> None:
+        # No tenant: the policy checks the operator's own name and email
+        console.run(
+            operator,
+            lambda scope: scope.get(ChangePasswordCommandHandler).handle(
+                ChangePasswordCommand(
+                    user_id=operator.user_id,
+                    current_password=body.current_password,
+                    new_password=body.new_password,
+                )
+            ),
+        )
+
+    def two_factor_status(
+        self,
+        console: Injected[PlatformConsole],
+        operator: PlatformPrincipal = Depends(get_platform_principal),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[TwoFactorStatusResponse]:
+        status = console.run(
+            operator,
+            lambda scope: scope.get(GetMyTwoFactorQueryHandler).handle(
+                GetMyTwoFactorQuery(user_id=operator.user_id)
+            ),
+        )
+        return DataResponse(
+            data=TwoFactorStatusResponse.model_validate(status), meta=meta
+        )
+
+    def two_factor_recovery_codes(
+        self,
+        console: Injected[PlatformConsole],
+        body: TwoFactorReauthRequest,
+        request: Request,
+        operator: PlatformPrincipal = Depends(get_platform_principal),
+        meta: Meta = Depends(get_meta),
+    ) -> DataResponse[RecoveryCodesResponse]:
+        codes = console.run(
+            operator,
+            lambda scope: scope.get(RegenerateRecoveryCodesCommandHandler).handle(
+                RegenerateRecoveryCodesCommand(
+                    user_id=operator.user_id,
+                    password=body.password,
+                    code=body.code,
+                    recovery_code=body.recovery_code,
+                    ip_address=_client_ip(request),
+                )
+            ),
+        )
+        return DataResponse(data=RecoveryCodesResponse(recovery_codes=codes), meta=meta)
+
+    def two_factor_disable(
+        self,
+        console: Injected[PlatformConsole],
+        body: TwoFactorReauthRequest,
+        request: Request,
+        operator: PlatformPrincipal = Depends(get_platform_principal),
+    ) -> None:
+        console.run(
+            operator,
+            lambda scope: scope.get(DisableTwoFactorCommandHandler).handle(
+                DisableTwoFactorCommand(
+                    user_id=operator.user_id,
+                    password=body.password,
+                    code=body.code,
+                    recovery_code=body.recovery_code,
+                    ip_address=_client_ip(request),
+                )
+            ),
         )
 
     def list_tenants(

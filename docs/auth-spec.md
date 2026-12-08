@@ -143,6 +143,19 @@ The second step answers what the login answers without it (the session and its c
 
 Changing it asks for the factors again (ASVS 7.5.1): a wrong password is 401 `INVALID_CREDENTIALS`, a wrong code `INVALID_TWO_FACTOR_CODE` (and counts towards the lockout). A user who lost the phone but kept the recovery codes turns it off with one of them and sets up the new phone alone; a user who must have it may turn it off too, and the next login asks for the enrollment again. faclab-web: "Seguridad y sesiones" in the user menu.
 
+### From the operator's account (console)
+
+A platform operator may belong to no company (ADR-0013), so the console has its own account routes, with the operator's `platform` token. They reuse the same commands through `PlatformConsole.run` (the operator must still be active: 403 `PERMISSION_DENIED`), which keeps a wrong code's failure although the request fails, like a company's request does:
+
+| Route (platform token) | Body | Answer |
+|---|---|---|
+| `POST /api/platform/account/change-password` | `{currentPassword, newPassword}` | 204; the policy applies (`WEAK_PASSWORD`) and every session of the user in a company ends |
+| `GET /api/platform/account/two-factor` | | `{enabled, enabledAt, recoveryCodesLeft, required}` |
+| `POST /api/platform/account/two-factor/recovery-codes` | `{password, code \| recoveryCode}` | `{recoveryCodes}` |
+| `POST /api/platform/account/two-factor/disable` | `{password, code \| recoveryCode}` | 204 |
+
+There is no setup route: the console always asks for the factor, so after `disable` the next login enrolls it again (a new phone). The console's token has no session and lasts until it expires after any of these changes. faclab-web: "Mi cuenta" in the console (`/platform/account`).
+
 ### Lost phone and recovery codes
 
 - **An admin of the company** resets a user's second factor: `POST /api/admin/users/{id}/reset-two-factor` (`user:manage`, allowed in read-only mode). It deletes the factor and the recovery codes, closes every session of the user and is audited (`user.two_factor_reset`). Refused: the admin's own (409 `CANNOT_RESET_OWN_TWO_FACTOR`: they turn it off from their account), a user active in another company (409 `USER_IN_OTHER_TENANTS`), a platform operator (409 `USER_IS_PLATFORM_OPERATOR`) and a user without it (409 `TWO_FACTOR_NOT_ENABLED`). The admin confirms who asks before resetting (ASVS 6.4.4): in person or through a channel the company already knows, never only by the email or phone the request came from.

@@ -215,12 +215,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{username}\t{'active' if active else 'inactive'}")
             return 0
 
-        user_id = session.scalar(
-            select(UserModel.id).where(UserModel.username == args.username)
-        )
-        if user_id is None:
+        user = session.execute(
+            select(UserModel.id, UserModel.must_change_password).where(
+                UserModel.username == args.username
+            )
+        ).first()
+        if user is None:
             print(f"No user '{args.username}'", file=sys.stderr)
             return 1
+        user_id, temporary_password = user
         operator = session.scalar(
             select(PlatformOperatorModel).where(
                 PlatformOperatorModel.user_id == user_id
@@ -234,6 +237,13 @@ def main(argv: list[str] | None = None) -> int:
         elif operator is not None:
             operator.is_active = False
         session.commit()
+    if args.command == "operator-add" and temporary_password:
+        # The console refuses a temporary password (PASSWORD_CHANGE_REQUIRED)
+        print(
+            f"'{args.username}' still has a temporary password: they change it "
+            "at their company's login before entering the console",
+            file=sys.stderr,
+        )
     logger.info(
         "platform_operator_changed",
         action=args.command,

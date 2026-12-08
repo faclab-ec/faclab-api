@@ -94,8 +94,11 @@ class PlatformLoginCommandHandler(CommandHandler[PlatformLoginCommand, TwoFactor
         ):
             self._fail(command, now)
         if user.must_change_password:
-            # A temporary password (an admin's reset) never opens the console:
-            # the operator changes it first in a company (S9.3)
+            # A temporary password, chosen by someone else, never opens the
+            # console (S9.3). Only a company's new administrator has one (an
+            # operator's password is never reset by a company, S9.3, and
+            # operator-create asks for a final one), so they change it first at
+            # their company's login; operator-add warns about it
             raise PasswordChangeRequiredError(
                 "change the temporary password before entering the console"
             )
