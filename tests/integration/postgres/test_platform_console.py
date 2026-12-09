@@ -3,6 +3,7 @@ that has no tenant, creates, lists and suspends companies and changes their
 plan, every action leaves its entry in the company's audit log, and the token
 only works under /api/platform."""
 
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import jwt
@@ -554,3 +555,72 @@ def test_a_removed_operator_cannot_touch_its_account(client, pg_engine, operator
 
     assert (status.status_code, _code(status)) == (403, "PERMISSION_DENIED")
     assert (change.status_code, _code(change)) == (403, "PERMISSION_DENIED")
+
+
+# A forgotten password (QA FQA-H-6): no company may reset it, the CLI does
+
+
+def test_the_cli_resets_a_forgotten_operator_password(
+    client, pg_engine, tenant, monkeypatch
+):
+    from src.platform_console.cli import main
+
+    _user(pg_engine, "ops", operator=True)
+    with Session(bind=pg_engine) as session:
+        user_id = session.scalar(
+            select(UserModel.id).where(UserModel.username == "ops")
+        )
+        session.add(
+            MembershipModel(
+                tenant_id=tenant, user_id=user_id, role=int(Role.VIEWER), active=True
+            )
+        )
+        session.add(
+            AuthSessionModel(
+                user_id=user_id,
+                tenant_id=tenant,
+                expires_at=datetime.now() + timedelta(hours=1),
+            )
+        )
+        session.commit()
+    # Guessing the forgotten one locked the user
+    for _ in range(config.LOGIN_MAX_FAILURES_PER_USER):
+        _login(client, pg_engine, password="la-que-olvide-1")
+    locked = _login(client, pg_engine)
+    assert (locked.status_code, _code(locked)) == (429, "LOGIN_LOCKED")
+    monkeypatch.setenv("OPERATOR_PASSWORD", STRONG_PASSWORD)
+
+    assert main(["password-reset", "--username", "ops", "--by", "soporte"]) == 0
+
+    assert _login(client, pg_engine).status_code == 401
+    assert _login(client, pg_engine, password=STRONG_PASSWORD).status_code == 200
+    with Session(bind=pg_engine) as session:
+        user = session.scalars(select(UserModel).where(UserModel.id == user_id)).one()
+        assert not user.must_change_password
+        assert session.scalar(
+            select(AuthSessionModel.revoked_at).where(
+                AuthSessionModel.user_id == user_id
+            )
+        )
+    [entry] = _audit(pg_engine, tenant, "user.password_reset")
+    assert (entry.resource_id, entry.actor_name, entry.source) == (
+        user_id,
+        "soporte",
+        "task",
+    )
+
+
+def test_the_cli_resets_no_password_but_an_operators(pg_engine, monkeypatch):
+    from src.platform_console.cli import main
+
+    _user(pg_engine, "regular", operator=False)
+    monkeypatch.setenv("OPERATOR_PASSWORD", STRONG_PASSWORD)
+
+    assert main(["password-reset", "--username", "regular", "--by", "soporte"]) == 1
+    assert main(["password-reset", "--username", "nadie", "--by", "soporte"]) == 1
+
+    with Session(bind=pg_engine) as session:
+        user = session.scalars(
+            select(UserModel).where(UserModel.username == "regular")
+        ).one()
+    assert BcryptPasswordHasher().verify(PASSWORD, user.password_hash)

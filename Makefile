@@ -73,7 +73,7 @@ worker:  ## Run the worker (outbox relay, Kafka consumer, purges) in the foregro
 plans:  ## Plans and subscriptions of the platform (S8.4): args="plans" | "plan-create CODE --name ..." | "subscription --ruc ..." | "subscription-set --ruc ... --status suspended --by <who>"
 	docker compose run --rm api python -m src.subscriptions.cli $(args)
 
-platform:  ## Operators of the platform console (S8.5): args="operators" | "operator-create --username ana --email ana@faclab.ec --by <who>" (no company; asks the password) | "operator-add --username ana --by <who>" | "operator-remove --username ana --by <who>" | "two-factor-reset --username ana --by <who>" (S9.5, audited)
+platform:  ## Operators of the platform console (S8.5): args="operators" | "operator-create --username ana --email ana@faclab.ec --by <who>" (no company; asks the password) | "operator-add --username ana --by <who>" | "operator-remove --username ana --by <who>" | "password-reset --username ana --by <who>" (a forgotten operator password; asks it, audited) | "two-factor-reset --username ana --by <who>" (S9.5, audited)
 	docker compose run --rm -e OPERATOR_PASSWORD api python -m src.platform_console.cli $(args)
 
 offboard-tenant:  ## Termination of a company (S8.7): args="plan|start|cancel --ruc R --by <who>" | "anonymize --ruc R --by <who> [--execute] [--skip-grace]" | "purge --ruc R --by <who> --confirm-ruc R [--execute]"
