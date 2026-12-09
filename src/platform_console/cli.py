@@ -5,9 +5,14 @@ console with its own password. It needs no company (ADR-0013): a fresh
 platform has no user at all, so `operator-create` makes its first operator, and
 `operator-add` turns a user who already exists into one.
 
-`operator-create` asks the password twice on the terminal; without one (a
-script) it reads OPERATOR_PASSWORD. Never in the arguments: they stay in the
-shell's history and in the process list.
+`operator-create` and `password-reset` ask the password twice on the
+terminal; without one (a script) they read OPERATOR_PASSWORD. Never in the
+arguments: they stay in the shell's history and in the process list.
+
+The password of an operator who forgot it (QA FQA-H-6): no company may reset
+it and the console asks the current one, so `password-reset` gives a new one
+of their own, ends every session and is audited in each of their companies,
+with the `--by` as the actor. Only for an operator; the second factor stays.
 
 The second factor of a user who lost the phone and the recovery codes, when
 no company's administrator can reset it (S9.5): an operator, or a user of
@@ -20,6 +25,7 @@ Usage:
         --email ana@faclab.ec [--full-name "Ana Pérez"] --by NAME
     python -m src.platform_console.cli operator-add --username ana --by NAME
     python -m src.platform_console.cli operator-remove --username ana --by NAME
+    python -m src.platform_console.cli password-reset --username ana --by NAME
     python -m src.platform_console.cli two-factor-reset --username ana --by NAME
 """
 
@@ -28,9 +34,11 @@ import getpass
 import os
 import sys
 from datetime import datetime
+from uuid import UUID
 
 import structlog
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 import src
 from config import config
@@ -43,7 +51,10 @@ from src.auth.infra.models import UserModel
 from src.platform_console.app.commands.operators import (
     CreatePlatformOperatorCommand,
     CreatePlatformOperatorCommandHandler,
+    ResetOperatorPasswordCommand,
+    ResetOperatorPasswordCommandHandler,
 )
+from src.platform_console.domain.exceptions import PlatformOperatorNotFoundError
 from src.platform_console.infra.models import PlatformOperatorModel
 from src.shared.app.audit import AuditAction, AuditTrail
 from src.shared.domain.exceptions import InvalidValueError
@@ -78,6 +89,11 @@ def _parser() -> argparse.ArgumentParser:
         ),
         ("operator-remove", "Take a user's console access away"),
         (
+            "password-reset",
+            "Give an operator who forgot it a new password of their own and end "
+            "their sessions (asks the password; audited)",
+        ),
+        (
             "two-factor-reset",
             "Remove a user's second factor and end their sessions (audited)",
         ),
@@ -109,7 +125,7 @@ def _new_password() -> str | None:
         return None
     password = getpass.getpass("Password: ")
     if getpass.getpass("Repeat the password: ") != password:
-        print("The passwords differ: nothing was created", file=sys.stderr)
+        print("The passwords differ: nothing was done", file=sys.stderr)
         return None
     return password
 
@@ -153,6 +169,68 @@ def create_operator(username: str, email: str, full_name: str | None, by: str) -
     return 0
 
 
+def _tenants_of(session: Session, user_id: int) -> list[UUID]:
+    """The companies where the user has a membership, for their audit logs"""
+    return list(
+        session.scalars(
+            select(MembershipModel.tenant_id)
+            .where(MembershipModel.user_id == user_id)
+            .order_by(MembershipModel.tenant_id)
+        )
+    )
+
+
+def _audit_everywhere(
+    session: Session, tenant_ids: list[UUID], action: AuditAction, user_id: int, by: str
+) -> None:
+    """One entry in each company's audit log, with `--by` as the actor"""
+    for tenant_id in tenant_ids:
+        context = TenantContext(tenant_id, TenantSource.TASK, user_name=by)
+        with create_sync_scope(session, tenant=context) as scope:
+            scope.get(AuditTrail).record(action, user_id)
+            session.flush()
+
+
+def reset_password(username: str, by: str) -> int:
+    """An operator's new password, the end of their sessions and an entry in
+    each of their companies' audit logs, in one transaction"""
+    password = _new_password()
+    if password is None:
+        return 1
+    _container()
+    with worker_session_maker()() as session:
+        try:
+            with create_sync_scope(session) as scope:
+                result = scope.get(ResetOperatorPasswordCommandHandler).handle(
+                    ResetOperatorPasswordCommand(username=username, password=password)
+                )
+        except PlatformOperatorNotFoundError:
+            print(
+                f"'{username}' is not a platform operator: their companies' "
+                "administrators reset their password",
+                file=sys.stderr,
+            )
+            return 1
+        except InvalidValueError as error:
+            # A weak password: its reason
+            print(f"{error.message}: nothing was changed", file=sys.stderr)
+            return 1
+        tenant_ids = _tenants_of(session, result["user_id"])
+        _audit_everywhere(
+            session, tenant_ids, AuditAction.USER_PASSWORD_RESET, result["user_id"], by
+        )
+        session.commit()
+    # Never the password nor the email (S8.7)
+    logger.info(
+        "operator_password_reset",
+        username=username,
+        by=by,
+        tenants=len(tenant_ids),
+        sessions=result["sessions"],
+    )
+    return 0
+
+
 def reset_two_factor(username: str, by: str) -> int:
     """The user's second factor and recovery codes go, every session of theirs
     ends and each of their companies' audit logs says so, in one transaction"""
@@ -164,13 +242,7 @@ def reset_two_factor(username: str, by: str) -> int:
         if user_id is None:
             print(f"No user '{username}'", file=sys.stderr)
             return 1
-        tenant_ids = list(
-            session.scalars(
-                select(MembershipModel.tenant_id)
-                .where(MembershipModel.user_id == user_id)
-                .order_by(MembershipModel.tenant_id)
-            )
-        )
+        tenant_ids = _tenants_of(session, user_id)
         with create_sync_scope(session) as scope:
             if not scope.get(TwoFactorRepository).delete_for_user(user_id):
                 print(f"'{username}' has no second factor", file=sys.stderr)
@@ -178,11 +250,9 @@ def reset_two_factor(username: str, by: str) -> int:
             sessions = scope.get(AuthSessionRepository).revoke_all_for_user(
                 user_id, datetime.now()
             )
-        for tenant_id in tenant_ids:
-            context = TenantContext(tenant_id, TenantSource.TASK, user_name=by)
-            with create_sync_scope(session, tenant=context) as scope:
-                scope.get(AuditTrail).record(AuditAction.USER_TWO_FACTOR_RESET, user_id)
-                session.flush()
+        _audit_everywhere(
+            session, tenant_ids, AuditAction.USER_TWO_FACTOR_RESET, user_id, by
+        )
         session.commit()
     # An operator without companies leaves only this line
     logger.info(
@@ -200,6 +270,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "two-factor-reset":
         return reset_two_factor(args.username, args.by)
+    if args.command == "password-reset":
+        return reset_password(args.username, args.by)
     if args.command == "operator-create":
         return create_operator(args.username, args.email, args.full_name, args.by)
     with worker_session_maker()() as session:

@@ -38,9 +38,9 @@ de la consola sigue hasta que vence. Si pierde el teléfono y sus códigos, otro
 segundo factor con la CLI (sección 5).
 
 La consola no acepta una contraseña temporal (`PASSWORD_CHANGE_REQUIRED`). Un operador nunca la tiene
-(`operator-create` pide una definitiva y ninguna empresa puede restablecer la de un operador); solo el
-administrador nuevo de una empresa, que primero la cambia al ingresar a ella. `operator-add` avisa si el
-usuario todavía tiene una.
+(`operator-create` y `password-reset` piden una definitiva y ninguna empresa puede restablecer la de un
+operador); solo el administrador nuevo de una empresa, que primero la cambia al ingresar a ella.
+`operator-add` avisa si el usuario todavía tiene una.
 
 ### El segundo factor del operador
 
@@ -124,9 +124,22 @@ fijado. No hay forma de volver al ambiente de pruebas. Un servidor con `NODE_ENV
 ## 5. Si algo falla
 
 - `PLATFORM_CONSOLE_ENABLED=false` oculta toda la consola (503); no afecta a ninguna empresa.
-- La contraseña de un operador es la de su usuario global: la cambia él mismo desde **Mi cuenta** en la
-  consola. Ninguna empresa puede restablecerla (409 `USER_IS_PLATFORM_OPERATOR`, S9.3;
-  [auth-spec.md](auth-spec.md)).
+- La contraseña de un operador es la de su usuario global: si la recuerda, la cambia él mismo desde
+  **Mi cuenta** en la consola. Ninguna empresa puede restablecerla (409 `USER_IS_PLATFORM_OPERATOR`, S9.3;
+  [auth-spec.md](auth-spec.md)). **Si la olvidó**, la restablece el soporte de Faclab con la CLI:
+
+  ```bash
+  make platform args="password-reset --username ana --by <quien lo hace>"
+  ```
+
+  Pide la contraseña nueva dos veces (o la lee de `OPERATOR_PASSWORD`, nunca de un argumento): lo ideal es
+  que la escriba el propio operador en la terminal. Cumple la política de contraseñas y es definitiva (la
+  consola no acepta una temporal). Cierra todas sus sesiones, borra los intentos fallidos (entra de
+  inmediato aunque estuviera bloqueado) y queda en la bitácora de cada empresa del usuario
+  (`user.password_reset`) y en el log (`operator_password_reset`). Solo sirve para operadores, activos o
+  no; la contraseña de cualquier otro usuario la restablece el administrador de su empresa. **No toca el
+  segundo factor** (ASVS 6.4.3): si también perdió el teléfono, se usa además `two-factor-reset`. Antes de
+  restablecerla, confirma quién la pide igual que con el segundo factor (abajo).
 - **Restablecer un segundo factor** (S9.5) cuando alguien perdió el teléfono y sus códigos de
   recuperación. Lo hace el administrador de su empresa desde **Usuarios → Restablecer verificación**;
   le toca al soporte de Faclab, con la CLI, cuando es un operador, el único administrador de su empresa
