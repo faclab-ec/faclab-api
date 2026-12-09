@@ -119,11 +119,13 @@ def test_a_new_admin_needs_a_password():
     create_user.handle.assert_not_called()
 
 
-def test_an_invalid_ruc_creates_nothing():
+@pytest.mark.parametrize("ruc", ["1710034065", "1710034060001"])
+def test_an_invalid_ruc_creates_nothing(ruc):
     handler, tenants, _, create_user = _handler()
 
-    with pytest.raises(InvalidValueError):
-        handler.handle(_command(ruc="1710034065"))
+    with pytest.raises(InvalidValueError) as exc:
+        handler.handle(_command(ruc=ruc))
 
+    assert exc.value.error_code == "INVALID_TAX_ID"
     tenants.get_by_ruc.assert_not_called()
     create_user.handle.assert_not_called()

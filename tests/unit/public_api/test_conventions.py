@@ -140,6 +140,8 @@ def test_floats_and_bad_decimals_are_refused(body):
         ("HTTP_ERROR", 405, "BUSINESS_RULE_VIOLATION"),
         ("EMAIL_DELIVERY_FAILED", 502, "INTERNAL_ERROR"),
         ("TENANT_REQUIRED", 401, "INVALID_TOKEN"),
+        # The public contract keeps answering a bad tax id as before
+        ("INVALID_TAX_ID", 422, "VALIDATION_ERROR"),
     ],
 )
 def test_an_integration_only_gets_codes_of_the_catalog(code, status, public):

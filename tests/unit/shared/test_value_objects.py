@@ -1,5 +1,6 @@
 import pytest
 
+from src.shared.domain.exceptions import InvalidTaxIdError
 from src.shared.domain.value_objects import Email, TaxId
 
 
@@ -39,3 +40,16 @@ class TestTaxId:
     def test_invalid_check_digit_raises(self):
         with pytest.raises(ValueError, match="Invalid ID or RUC"):
             TaxId(value="1710034060")
+
+    @pytest.mark.parametrize(
+        "value",
+        ["12345", "17ABC34065", "9910034065", "1710034060", "1710034060001"],
+    )
+    def test_every_rejection_has_its_own_code(self, value):
+        # A client tells it apart from other validation errors (QA FQA-H-7),
+        # and it stays a ValueError for the code that catches one
+        with pytest.raises(InvalidTaxIdError) as error:
+            TaxId(value=value)
+
+        assert error.value.error_code == "INVALID_TAX_ID"
+        assert isinstance(error.value, ValueError)
