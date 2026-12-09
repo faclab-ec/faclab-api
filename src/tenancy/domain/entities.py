@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from src.auth.domain.entities import Role
 from src.shared.domain.entities import Entity
-from src.shared.domain.exceptions import InvalidValueError
+from src.shared.domain.exceptions import InvalidTaxIdError, InvalidValueError
 from src.shared.domain.value_objects import TaxId
 from src.tenancy.domain.exceptions import (
     OffboardingAlreadyStartedError,
@@ -47,7 +47,7 @@ class Tenant:
     def __post_init__(self):
         self.ruc = self.ruc.strip()
         if len(self.ruc) != 13:
-            raise InvalidValueError(f"RUC must have 13 digits: {self.ruc}")
+            raise InvalidTaxIdError(f"RUC must have 13 digits: {self.ruc}")
         TaxId(self.ruc)
         self.legal_name = self.legal_name.strip()
         if not self.legal_name:

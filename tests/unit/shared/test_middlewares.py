@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 from sqlalchemy.exc import IntegrityError
 
+from src.shared.domain.exceptions import InvalidTaxIdError
+from src.shared.domain.value_objects import TaxId
 from src.shared.infra.middlewares import ErrorHandlingMiddleware
 
 
@@ -34,6 +36,21 @@ def _integrity_error(message: str, pgcode: str | None = None) -> IntegrityError:
     orig = Exception(message)
     orig.pgcode = pgcode  # ty: ignore[unresolved-attribute]
     return IntegrityError(statement="...", params={}, orig=orig)
+
+
+def _invalid_tax_id() -> InvalidTaxIdError:
+    try:
+        TaxId("1710034060")
+    except InvalidTaxIdError as error:
+        return error
+    raise AssertionError("the check digit should be refused")
+
+
+def test_an_invalid_tax_id_returns_422_with_its_own_code():
+    status, body = _dispatch(_invalid_tax_id())
+
+    assert status == 422
+    assert body["errors"][0]["code"] == "INVALID_TAX_ID"
 
 
 def test_deleting_a_referenced_record_returns_409():

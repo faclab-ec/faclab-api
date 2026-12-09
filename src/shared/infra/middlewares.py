@@ -60,6 +60,8 @@ ERROR_CODE_TO_STATUS = {
     "INVALID_IDEMPOTENCY_KEY": 422,
     "IDEMPOTENCY_KEY_REUSED": 422,
     "QUANTITY_PRECISION_EXCEEDED": 422,
+    # A cédula or RUC that isn't a valid Ecuadorian one (QA FQA-H-7)
+    "INVALID_TAX_ID": 422,
     # A password the policy refuses (S9.4); `reason` says why
     "WEAK_PASSWORD": 422,
     # A reference checked by a command, not by a foreign key (an integration

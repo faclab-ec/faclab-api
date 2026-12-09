@@ -2,7 +2,7 @@ import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from src.shared.domain.exceptions import InvalidValueError
+from src.shared.domain.exceptions import InvalidTaxIdError, InvalidValueError
 
 
 @dataclass(frozen=True)
@@ -37,10 +37,10 @@ class TaxId(ValueObject):
 
     def _validate(self):
         if not isinstance(self.value, str) or not self.value.isdigit():
-            raise InvalidValueError(self._ERROR_MSG.format(value=self.value))
+            raise InvalidTaxIdError(self._ERROR_MSG.format(value=self.value))
 
         if len(self.value) not in (10, 13):
-            raise InvalidValueError(self._ERROR_MSG.format(value=self.value))
+            raise InvalidTaxIdError(self._ERROR_MSG.format(value=self.value))
 
         self._validate_algorithm()
 
@@ -48,7 +48,7 @@ class TaxId(ValueObject):
         code = self.value
         province_code = int(code[:2])
         if province_code not in range(1, 25) and province_code != 30:
-            raise InvalidValueError(self._INVALID_ID_MSG.format(value=self.value))
+            raise InvalidTaxIdError(self._INVALID_ID_MSG.format(value=self.value))
 
         third_digit = int(code[2])
         is_public = len(code) == 13 and third_digit == 6
@@ -77,4 +77,4 @@ class TaxId(ValueObject):
         result = base - remainder if remainder != 0 else 0
 
         if result != checker:
-            raise InvalidValueError(self._INVALID_ID_MSG.format(value=self.value))
+            raise InvalidTaxIdError(self._INVALID_ID_MSG.format(value=self.value))

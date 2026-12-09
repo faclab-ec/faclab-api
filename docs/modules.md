@@ -391,7 +391,7 @@ Gestion de clientes con datos fiscales, contactos y estados.
 
 **Campos Customer:** `id`, `name`, `tax_id` (RUC/RUC), `tax_type`, `email`, `phone`, `address`, `is_active`, `credit_limit` y `payment_terms` (S5.5: el cupo y los dias de plazo de sus ventas a credito, ver Cuentas por cobrar), `price_list_id` (S5.3: la lista de precios con que compra; se cambia aparte con `PUT /api/admin/customers/{id}/price-list`, que pide `product:write`, y la edicion del cliente la conserva), `created_at`
 
-**Value Objects usados:** `TaxId`, `Email`
+**Value Objects usados:** `TaxId`, `Email`. Una cédula o un RUC que `TaxId` rechaza (largo, dígitos, provincia o dígito verificador) responde 422 `INVALID_TAX_ID`, también en proveedores y en el alta de una empresa; la API pública lo sigue respondiendo como `VALIDATION_ERROR`
 
 **Ciclo de vida:** activo / inactivo (activate/deactivate)
 

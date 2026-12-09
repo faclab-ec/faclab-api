@@ -47,6 +47,14 @@ class InvalidValueError(ValidationError, ValueError):
     generic text the API gives to unexpected ValueErrors."""
 
 
+class InvalidTaxIdError(InvalidValueError):
+    """A cédula or RUC that isn't a valid Ecuadorian one: its length, digits,
+    province or check digit. Its own code lets a client say so in its own
+    language over the field (QA FQA-H-7)."""
+
+    error_code = "INVALID_TAX_ID"
+
+
 class ConflictError(DomainError):
     """The operation conflicts with data that already exists (HTTP 409)."""
 
