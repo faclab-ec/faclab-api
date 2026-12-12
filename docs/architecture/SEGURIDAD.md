@@ -192,7 +192,8 @@ su vida máxima (12 h). El cambio de contraseña todavía no pide el código (AS
 | S-38 | Baja | El `gosu` de la imagen oficial de PostgreSQL (1.20, Go 1.24.6) arrastra avisos de la biblioteca estándar de Go. | Solo baja de root al usuario postgres al arrancar: no abre red ni lee nada de un cliente. El job lo salta (`--skip-files`) y el resumen lo sigue listando. |
 | S-43 | Info | La firma XAdES-BES usa RSA-SHA1 y PKCS#1 v1.5, y los certificados de las CA son RSA 2048. | Lo exige la ficha técnica del SRI. Alerta de CodeQL descartada con esa razón. |
 | S-44 | Info | La organización de GitHub no exige segundo factor. | Lo activa su dueño (`Settings → Authentication security`). |
-| S-46 | Baja | invoicing trae `tar` 7.5.24 con 19 avisos altos (2026-12-07) que solo se corrigen en la 8. Llega por `@confluentinc/kafka-javascript` → `@mapbox/node-pre-gyp`, cuyas versiones publicadas exigen `tar` ^7; forzar la 8 rompe la instalación del cliente de Kafka. | Solo corre al construir la imagen: `npm ci` descomprime el binario de librdkafka que el cliente baja de su release en GitHub. En ejecución el cliente carga ese binario con `bindings` y nada requiere `tar` ni `node-pre-gyp`. Excepción en `.trivyignore.yaml` de invoicing, limitada a `pkg:npm/tar@7.5.24`, hasta el 2027-01-06 (el plazo de una alta) o hasta que `node-pre-gyp` o el cliente acepten `tar` 8. |
+| S-46 | Baja | invoicing trae `tar` 7.5.24 con avisos altos que solo se corrigen en la 8: 19 del 2026-12-07 y dos más del 2026-12-12 (CVE-2026-140118 y CVE-2026-140119). Llega por `@confluentinc/kafka-javascript` → `@mapbox/node-pre-gyp`, cuyas versiones publicadas exigen `tar` ^7; forzar la 8 rompe la instalación del cliente de Kafka. | Solo corre al construir la imagen: `npm ci` descomprime el binario de librdkafka que el cliente baja de su release en GitHub. En ejecución el cliente carga ese binario con `bindings` y nada requiere `tar` ni `node-pre-gyp`. Excepción en `.trivyignore.yaml` de invoicing, limitada a `pkg:npm/tar@7.5.24`, hasta el 2027-01-06 (el plazo de una alta) o hasta que `node-pre-gyp` o el cliente acepten `tar` 8. |
+| S-47 | Baja | La imagen de web trae Caddy 2.11.9 con `github.com/klauspost/compress` 1.20.1 (CVE-2026-116591, GHSA-fpmh-frq8-7rj8): un frame zstd armado hace entrar en pánico a su decodificador. | El Caddyfile del contenedor solo comprime respuestas (`encode zstd gzip`) y sirve archivos: nada descomprime zstd. Excepción en `.trivyignore.yaml` hasta el 2027-01-11 o hasta que Caddy publique una versión con compress 1.20.2. faclab-caddy no la necesita: se compila con compress 1.20.3. |
 
 ## 4. Escaneos
 
@@ -258,6 +259,15 @@ El 2026-12-07 el CI de seguridad de invoicing marcó dos paquetes en cada PR:
     `tar` 8. La imagen de producción ya no lleva npm: el servicio, el worker, las migraciones y la CLI corren con
     `node`, como ya los arrancaba el stack de producción;
   - el del cliente de Kafka, aceptado como S-46.
+
+El 2026-12-12 el CI de seguridad marcó dos avisos altos nuevos en cada PR:
+
+- **`tar` 7.5.24 en invoicing** (CVE-2026-140118 y CVE-2026-140119, la extracción asíncrona con un `linkpath` muy
+  profundo): se sumaron a S-46, con su mismo vencimiento.
+- **`klauspost/compress` 1.20.1 en el binario de Caddy** (CVE-2026-116591, el decodificador zstd). Caddy 2.11.9, la
+  última versión, todavía compila con la 1.20.1. faclab-caddy se compila con `xcaddy` y reemplaza el módulo por la
+  1.20.3, la que ya fija el `go.mod` de la rama principal de Caddy, como x/net (S-07). La web copia el binario oficial y
+  lo acepta como S-47.
 
 ## 5. Pruebas
 
@@ -421,5 +431,7 @@ Aplicada con `gh api` en los cuatro repos el 2026-11-27:
 - **Un cambio de versión de Caddy, Kafka o del socket proxy:** se revisa el job informativo `third-party-images` de infra.
 - **El reemplazo de x/net en faclab-caddy (S-07):** se quita cuando el `go.mod` de Caddy traiga 0.62; lo mismo con la
   excepción de web (S-37).
+- **El reemplazo de `klauspost/compress` en faclab-caddy:** se quita cuando una versión de Caddy compile con 1.20.2 o
+  posterior; lo mismo con la excepción de web (S-47), que vence el 2027-01-11.
 - **La excepción de `tar` en invoicing (S-46):** se quita cuando `@mapbox/node-pre-gyp` o `@confluentinc/kafka-javascript`
   acepten `tar` 8. Vence el 2027-01-06.
