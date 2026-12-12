@@ -91,14 +91,47 @@ Con su usuario entra a **Configuración → Puesta en marcha** y sigue los pasos
 
 Cada paso se marca solo cuando está hecho: el asistente no guarda nada aparte, así que se puede dejar y
 retomar, y lo hecho en otras pantallas cuenta. **El asistente nunca muestra contraseñas**: la del
-certificado solo se escribe al subirlo.
+certificado solo se escribe al subirlo. Cada pantalla que abre el asistente ofrece **Volver a Puesta en
+marcha**.
+
+### El certificado de firma
+
+Se sube desde **Certificados Digitales** o desde el mismo **Perfil fiscal** (botón **Subir
+certificado**). Pide el archivo `.p12` y la contraseña que la entidad certificadora entregó con él (no la
+de Faclab). Un archivo que no es un certificado, una contraseña equivocada, un certificado vencido o de
+otro RUC se explican bajo el campo que hay que corregir.
+
+- Si la empresa **no tiene un certificado vigente** (ninguno elegido, o el elegido venció o se borró), el
+  que se sube **queda en uso** de inmediato: las facturas que esperaban un certificado se emiten solas.
+- Si **tiene uno vigente**, el nuevo no lo reemplaza solo. Para renovarlo antes de que venza, se sube
+  desde el Perfil fiscal, que lo deja elegido en el formulario, y se guarda el perfil.
+
+### Secuenciales iniciales
+
+Solo para una empresa que ya facturaba electrónicamente con otro sistema. El SRI rechaza un número que
+ya autorizó en el mismo establecimiento, punto de emisión y tipo de comprobante, así que hay dos
+opciones:
+
+1. **Seguir con el mismo punto de emisión.** En **Configuración → Secuenciales**, **Ajustar** en la
+   fila de ese punto y documento (factura y nota de crédito numeran aparte), con el número que sigue al
+   último que emitió el sistema anterior. El secuencial nunca retrocede.
+2. **Empezar en un punto de emisión nuevo**, que numera desde 1 sin ajustar nada. Si el sistema
+   anterior usaba `001-001`:
+   1. En **Sucursales**, abrir la matriz `001` y agregar el punto de emisión `002`.
+   2. En la misma pantalla, editar la caja `CAJA-01` y elegir el punto `002`.
+   3. La siguiente factura de esa caja sale `001-002-000000001`.
+
+En los dos casos el establecimiento tiene que estar abierto en el RUC de la empresa. Conviene decidirlo
+con el contador de la empresa.
 
 ### La factura de prueba
 
 Con el perfil y el certificado listos, **Emitir factura de prueba** envía una factura de 1 centavo al
 consumidor final por todo el flujo (firma, recepción, autorización) contra el ambiente de pruebas del SRI.
 No es una venta de core ni se le avisa a core; usa el primer punto de emisión (`001-001`). Si el SRI la
-rechaza se muestra el motivo.
+rechaza se muestra el motivo. Si un intento no se completa (por ejemplo, el SRI no responde), sigue en
+proceso: el asistente dice por qué, cuándo se reintenta sola y su referencia para soporte, y ofrece
+**Reintentar ahora**.
 
 ### El paso a producción
 
