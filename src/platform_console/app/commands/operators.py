@@ -70,7 +70,8 @@ class CreatePlatformOperatorCommandHandler(
                 f"username '{command.username}' already exists"
             )
         if self.users.get_by_email(command.email) is not None:
-            raise EmailAlreadyExistsError(f"email '{command.email}' already exists")
+            # Without the email: the message reaches the log (S8.7)
+            raise EmailAlreadyExistsError("email already exists")
 
         user = User(
             username=command.username,

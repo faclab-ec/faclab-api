@@ -1,6 +1,9 @@
 from datetime import UTC, datetime
 
+import pytest
+
 from src.auth.domain.entities import User
+from src.shared.domain.exceptions import InvalidValueError
 
 
 def _user(**overrides) -> User:
@@ -40,3 +43,14 @@ def test_display_name_is_the_full_name_or_the_username():
 
     user.rename("   ")
     assert (user.full_name, user.display_name) == (None, "ana")
+
+
+def test_the_username_and_the_email_have_one_way_to_be_written():
+    user = User(username=" Cajero1 ", email="Cajero@Tienda.EC", password_hash="h0")
+
+    assert (user.username, user.email) == ("cajero1", "cajero@tienda.ec")
+
+
+def test_a_username_of_spaces_is_refused():
+    with pytest.raises(InvalidValueError):
+        User(username="   ", email="ana@x.ec", password_hash="h0")

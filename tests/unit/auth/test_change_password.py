@@ -153,3 +153,45 @@ def test_change_password_closes_every_other_session():
 
     user_id, _now, keep = session_repo.revoke_all_for_user.call_args.args
     assert (user_id, keep) == (1, 5)
+
+
+def test_the_new_password_cannot_be_the_current_one():
+    """A temporary password "changed" to itself stays known by whoever set it"""
+    mock_repo = Mock()
+    mock_repo.get_by_id.return_value = _make_user(must_change_password=True)
+    mock_hasher = Mock()
+    mock_hasher.verify.return_value = True
+
+    handler = ChangePasswordCommandHandler(
+        mock_repo, MagicMock(), mock_hasher, MagicMock(), password_policy()
+    )
+
+    with pytest.raises(WeakPasswordError) as error:
+        handler.handle(
+            ChangePasswordCommand(
+                user_id=1,
+                current_password="Granos-de-Cafe-2026",
+                new_password="Granos-de-Cafe-2026",
+            )
+        )
+    assert error.value.extra == {"reason": "same_as_current"}
+    mock_repo.update.assert_not_called()
+
+
+def test_a_wrong_current_password_says_so_even_if_both_are_the_same():
+    """Otherwise the answer would tell nothing about the current one"""
+    mock_repo = Mock()
+    mock_repo.get_by_id.return_value = _make_user()
+    mock_hasher = Mock()
+    mock_hasher.verify.return_value = False
+
+    handler = ChangePasswordCommandHandler(
+        mock_repo, MagicMock(), mock_hasher, MagicMock(), password_policy()
+    )
+
+    with pytest.raises(InvalidCredentialsError):
+        handler.handle(
+            ChangePasswordCommand(
+                user_id=1, current_password="same-pass", new_password="same-pass"
+            )
+        )

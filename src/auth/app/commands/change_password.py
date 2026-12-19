@@ -9,6 +9,7 @@ from src.auth.app.services.password_hasher import PasswordHasher
 from src.auth.app.services.password_policy import PasswordPolicy
 from src.auth.domain.events import UserPasswordChanged
 from src.auth.domain.exceptions import InvalidCredentialsError
+from src.auth.domain.passwords import WeakPasswordError, WeakPasswordReason
 from src.shared.app.commands import Command, CommandHandler
 from src.shared.app.events import EventPublisher
 from src.shared.domain.exceptions import NotFoundError
@@ -48,6 +49,9 @@ class ChangePasswordCommandHandler(CommandHandler[ChangePasswordCommand, None]):
 
         if not self.hasher.verify(command.current_password, user.password_hash):
             raise InvalidCredentialsError("current password is incorrect")
+        # A temporary password known by whoever set it isn't a change (FQA-H-24)
+        if command.new_password == command.current_password:
+            raise WeakPasswordError(WeakPasswordReason.SAME_AS_CURRENT)
         self.passwords.ensure(
             command.new_password,
             tenant_id=command.tenant_id,

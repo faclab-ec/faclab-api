@@ -47,6 +47,7 @@ from src.auth.domain.exceptions import (
     EmailAlreadyExistsError,
     UsernameAlreadyExistsError,
 )
+from src.auth.domain.identity import normalize_identifier
 from src.auth.infra.models import UserModel
 from src.platform_console.app.commands.operators import (
     CreatePlatformOperatorCommand,
@@ -268,6 +269,8 @@ def reset_two_factor(username: str, by: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     configure_logging(log_level=config.LOG_LEVEL)
     args = _parser().parse_args(argv)
+    if "username" in args:
+        args.username = normalize_identifier(args.username)
     if args.command == "two-factor-reset":
         return reset_two_factor(args.username, args.by)
     if args.command == "password-reset":

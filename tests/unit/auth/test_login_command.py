@@ -297,6 +297,17 @@ def test_failures_lock_the_username_even_with_the_right_password():
     assert len(failures.failures) == 3  # attempts while locked are not recorded
 
 
+def test_the_case_of_the_username_gives_no_more_attempts():
+    failures = InMemoryLoginFailures()
+    bad, *_ = _handler(user=_user(), verify=False, failures=failures)
+    for name in ("alice", "Alice", " ALICE "):
+        _fail_times(bad, 1, username=name)
+
+    good, *_ = _handler(user=_user(), verify=True, failures=failures)
+    with pytest.raises(LoginLockedError):
+        good.handle(LoginCommand(username="aLICe", password="pw"))
+
+
 def test_the_lock_ends_after_the_lockout_time():
     failures = InMemoryLoginFailures()
     bad, *_ = _handler(user=_user(), verify=False, failures=failures)

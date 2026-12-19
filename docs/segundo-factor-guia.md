@@ -54,10 +54,13 @@ nuevos; los anteriores dejan de servir.
 
 ## Si perdiste el teléfono y los códigos
 
-Pide a **otro administrador de tu empresa** que la restablezca desde **Configuración → Usuarios →
-Restablecer verificación**. Antes de hacerlo, te confirmará que eres tú, en persona o por un teléfono que
-ya conoce. Tus sesiones se cierran y en tu próximo ingreso configuras el teléfono nuevo. Queda registrado
-en la bitácora de auditoría.
+Pide a **otro administrador de tu empresa** que la restablezca desde **Configuración → Usuarios**, en el
+menú «⋯» de tu usuario: **Restablecer verificación en dos pasos**. Antes de hacerlo, te confirmará que
+eres tú, en persona o por un teléfono que ya conoce. Tus sesiones se cierran y queda registrado en la
+bitácora de auditoría. Desde ese momento entras solo con tu contraseña, y después:
+
+- **Si eres administrador**, Faclab te pide configurar el teléfono nuevo en ese mismo ingreso.
+- **Si tienes otro rol**, Faclab no te la pide: actívala de nuevo en **Seguridad y sesiones → Activar**.
 
 Si eres el único administrador, o trabajas en varias empresas, escribe al soporte de Faclab: confirmará
 tu identidad con los datos del contrato antes de restablecerla.

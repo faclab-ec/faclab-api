@@ -60,5 +60,6 @@ class GetCustomerByTaxIdQueryHandler(QueryHandler[GetCustomerByTaxIdQuery, dict]
     def _handle(self, query: GetCustomerByTaxIdQuery) -> dict:
         customer = self.repo.first(tax_id=query.tax_id)
         if customer is None:
-            raise NotFoundError(f"Customer with tax_id {query.tax_id} not found")
+            # Without the cédula or RUC: the message reaches the log (S8.7)
+            raise NotFoundError("Customer with that tax_id not found")
         return customer.dict()

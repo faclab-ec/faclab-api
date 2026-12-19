@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from src.auth.app.repositories import LoginFailureRepository
 from src.auth.domain.entities import LoginFailure
+from src.auth.domain.identity import normalize_identifier
 
 
 class InMemoryLoginFailures(LoginFailureRepository):
@@ -11,6 +12,7 @@ class InMemoryLoginFailures(LoginFailureRepository):
         self.failures: list[LoginFailure] = []
 
     def _of(self, username, ip_address):
+        username = None if username is None else normalize_identifier(username)
         return [
             f
             for f in self.failures
@@ -29,6 +31,7 @@ class InMemoryLoginFailures(LoginFailureRepository):
         return sum(1 for f in self._of(username, ip_address) if f.attempted_at > since)
 
     def clear_for_username(self, username):
+        username = normalize_identifier(username)
         self.failures = [f for f in self.failures if f.username != username]
 
     def purge_before(self, before):

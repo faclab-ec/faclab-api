@@ -3,7 +3,9 @@ from datetime import datetime, timedelta
 from enum import IntEnum
 from uuid import UUID
 
+from src.auth.domain.identity import normalize_identifier
 from src.shared.domain.entities import Entity
+from src.shared.domain.exceptions import InvalidValueError
 
 
 class Role(IntEnum):
@@ -16,9 +18,10 @@ class Role(IntEnum):
 
 @dataclass
 class User(Entity):
-    """Identidad global: el usuario y el email son únicos en la plataforma.
-    El rol vive en cada membresía (`src/tenancy`); `is_active` bloquea la
-    cuenta en todas las empresas."""
+    """Identidad global: el usuario y el email son únicos en la plataforma, sin
+    distinguir mayúsculas (`normalize_identifier`). El rol vive en cada
+    membresía (`src/tenancy`); `is_active` bloquea la cuenta en todas las
+    empresas."""
 
     username: str
     email: str
@@ -29,6 +32,12 @@ class User(Entity):
     last_login_at: datetime | None = None
     created_at: datetime | None = None
     full_name: str | None = None
+
+    def __post_init__(self) -> None:
+        self.username = normalize_identifier(self.username)
+        self.email = normalize_identifier(self.email)
+        if not self.username:
+            raise InvalidValueError("username is required")
 
     @property
     def display_name(self) -> str:
@@ -151,6 +160,10 @@ class LoginFailure(Entity):
     attempted_at: datetime
     ip_address: str | None = None
     id: int | None = None
+
+    def __post_init__(self) -> None:
+        # Changing the case doesn't give more attempts
+        self.username = normalize_identifier(self.username)
 
 
 @dataclass(frozen=True)
