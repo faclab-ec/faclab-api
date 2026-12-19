@@ -408,3 +408,6 @@ class SaleQueryParams(QueryParams):
     invoice_status: InvoiceStatus | None = Field(
         None, description="Filter by the status of the sale's invoice"
     )
+    branch_id: int | None = Field(
+        None, ge=1, description="Filter by branch (one the user may enter)"
+    )

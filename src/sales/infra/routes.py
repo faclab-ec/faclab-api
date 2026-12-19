@@ -3,8 +3,9 @@
 from fastapi import APIRouter, Depends
 from wireup import Injected
 
+from src.auth.domain.entities import AuthenticatedUser
 from src.auth.domain.permissions import Permission
-from src.auth.infra.dependencies import require_permission
+from src.auth.infra.dependencies import get_current_user, require_permission
 from src.sales.app.commands.request_invoicing import (
     RequestSaleInvoicingCommand,
     RequestSaleInvoicingCommandHandler,
@@ -23,6 +24,7 @@ from src.sales.app.queries.get_sales import (
     GetSaleByIdQuery,
     GetSaleByIdQueryHandler,
 )
+from src.sales.app.scope import SaleBranchScope
 from src.sales.infra.validators import (
     PaymentResponse,
     SaleItemResponse,
@@ -90,11 +92,17 @@ class SaleRouter:
         self,
         handler: Injected[GetAllSalesQueryHandler],
         query_params: SaleQueryParams = Depends(),
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> PaginatedDataResponse[SaleResponse]:
-        """List all sales with optional filtering by customer, status or invoice status. Supports pagination."""
+        """List the sales of the branches the user may enter, or only of `branchId`,
+        with optional filtering by customer, status or invoice status. Supports
+        pagination."""
         result = handler.handle(
-            GetAllSalesQuery(**query_params.model_dump(exclude_none=True))
+            GetAllSalesQuery(
+                **query_params.model_dump(exclude_none=True),
+                branch_ids=user.branch_ids,
+            )
         )
         return PaginatedDataResponse(
             data=[SaleResponse.model_validate(r) for r in result["items"]],
@@ -108,20 +116,26 @@ class SaleRouter:
     def get_sale(
         self,
         handler: Injected[GetSaleByIdQueryHandler],
+        scope: Injected[SaleBranchScope],
         sale_id: int,
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> DataResponse[SaleResponse]:
         """Retrieve a sale by its ID, including current status, totals, and payment status."""
+        scope.ensure(sale_id, user.branch_ids)
         result = handler.handle(GetSaleByIdQuery(sale_id=sale_id))
         return DataResponse(data=SaleResponse.model_validate(result), meta=meta)
 
     def get_sale_items(
         self,
         handler: Injected[GetSaleItemsQueryHandler],
+        scope: Injected[SaleBranchScope],
         sale_id: int,
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> ListResponse[SaleItemResponse]:
         """List all line items for a sale."""
+        scope.ensure(sale_id, user.branch_ids)
         result = handler.handle(GetSaleItemsQuery(sale_id=sale_id))
         return ListResponse(
             data=[SaleItemResponse.model_validate(r) for r in result], meta=meta
@@ -130,10 +144,13 @@ class SaleRouter:
     def get_sale_payments(
         self,
         handler: Injected[GetSalePaymentsQueryHandler],
+        scope: Injected[SaleBranchScope],
         sale_id: int,
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> ListResponse[PaymentResponse]:
         """List all payments registered for a sale."""
+        scope.ensure(sale_id, user.branch_ids)
         result = handler.handle(GetSalePaymentsQuery(sale_id=sale_id))
         return ListResponse(
             data=[PaymentResponse.model_validate(r) for r in result], meta=meta
@@ -142,7 +159,9 @@ class SaleRouter:
     def request_invoice(
         self,
         handler: Injected[RequestSaleInvoicingCommandHandler],
+        scope: Injected[SaleBranchScope],
         sale_id: int,
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> DataResponse[SaleResponse]:
         """Send a CONFIRMED sale to faclab-invoicing again, for when its invoice never
@@ -151,5 +170,6 @@ class SaleRouter:
         authorized it. Resolves the sale's reconciliation discrepancy and is
         recorded in the audit log. 400 `INVALID_SALE_STATUS` for any other status,
         400 `INVOICING_DISABLED` when Kafka is off."""
+        scope.ensure(sale_id, user.branch_ids)
         result = handler.handle(RequestSaleInvoicingCommand(sale_id=sale_id))
         return DataResponse(data=SaleResponse.model_validate(result), meta=meta)

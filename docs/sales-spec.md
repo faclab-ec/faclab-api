@@ -46,7 +46,7 @@ Base URL: `/api/admin/sales`
 ### 2.1 Listar ventas
 
 ```
-GET /api/admin/sales?customerId=1&status=DRAFT&limit=20&offset=0
+GET /api/admin/sales?customerId=1&branchId=2&status=DRAFT&limit=20&offset=0
 ```
 
 | Query Param  | Tipo   | Default | Validación    |
@@ -54,6 +54,7 @@ GET /api/admin/sales?customerId=1&status=DRAFT&limit=20&offset=0
 | customerId  | int    | null    | >= 1          |
 | status      | string | null    | SaleStatus    |
 | invoiceStatus | string | null  | InvoiceStatus (`PENDING`, `AUTHORIZED`, `REJECTED`, `CREDITED`) |
+| branchId    | int    | null    | >= 1, una sucursal a la que el usuario entra |
 | limit       | int    | 100     | 1–1000        |
 | offset      | int    | 0       | >= 0          |
 
@@ -91,6 +92,12 @@ GET /api/admin/sales?customerId=1&status=DRAFT&limit=20&offset=0
   }
 }
 ```
+
+**Sucursales (QA FQA-H-23).** Un usuario limitado a algunas sucursales solo ve las ventas de ellas, aquí y en
+el resto de esta sección: sin `branchId` la lista trae las de todas las suyas, otra sucursal responde
+`403 BRANCH_ACCESS_DENIED`, y el detalle, los ítems, los pagos o el reenvío de una venta de otra sucursal
+responden `404 NOT_FOUND`, como si no existiera. Las ventas sin sucursal (anteriores a S2.6) solo las ve quien
+entra a todas. Igual que los turnos, las devoluciones y las cotizaciones.
 
 ---
 

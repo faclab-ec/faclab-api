@@ -3,9 +3,17 @@ from dataclasses import dataclass
 from wireup import injectable
 
 from src.customers.app.repositories import CustomerRepository
+from src.pos.terminal.app.scope import branch_scope
 from src.sales.app.repositories import SaleRepository
+from src.sales.domain.specifications import (
+    SalesByCustomer,
+    SalesByInvoiceStatus,
+    SalesByStatus,
+    SalesInBranches,
+)
 from src.shared.app.queries import Query, QueryHandler
 from src.shared.domain.exceptions import NotFoundError
+from src.shared.domain.specifications import Specification, all_of
 
 
 @dataclass
@@ -15,6 +23,9 @@ class GetAllSalesQuery(Query):
     customer_id: int | None = None
     status: str | None = None
     invoice_status: str | None = None
+    branch_id: int | None = None
+    # The user's branches (None: all)
+    branch_ids: frozenset[int] | None = None
     limit: int | None = None
     offset: int | None = None
 
@@ -29,14 +40,19 @@ class GetAllSalesQueryHandler(QueryHandler[GetAllSalesQuery, dict]):
 
     def _handle(self, query: GetAllSalesQuery) -> dict:
         """Obtiene las ventas con los filtros especificados"""
-        filters = {}
+        specs: list[Specification] = []
         if query.customer_id is not None:
-            filters["customer_id"] = query.customer_id
+            specs.append(SalesByCustomer(query.customer_id))
         if query.status is not None:
-            filters["status"] = query.status
+            specs.append(SalesByStatus(query.status))
         if query.invoice_status is not None:
-            filters["invoice_status"] = query.invoice_status
-        result = self.repo.paginate(limit=query.limit, offset=query.offset, **filters)
+            specs.append(SalesByInvoiceStatus(query.invoice_status))
+        scope = branch_scope(query.branch_id, query.branch_ids)
+        if scope is not None:
+            specs.append(SalesInBranches(scope))
+        result = self.repo.paginate_by_spec(
+            all_of(specs), limit=query.limit, offset=query.offset
+        )
 
         customer_names = {
             c.id: c.name

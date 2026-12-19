@@ -12,6 +12,7 @@ from src.sales.app.queries.get_sales import (
     GetAllSalesQueryHandler,
     GetSaleByIdQueryHandler,
 )
+from src.sales.app.scope import SaleBranchScope
 from src.sales.infra.mappers import PaymentMapper, SaleItemMapper, SaleMapper
 from src.sales.infra.repositories import (
     SqlAlchemyPaymentRepository,
@@ -38,4 +39,5 @@ INJECTABLES = [
     GetSaleByIdQueryHandler,
     GetSaleItemsQueryHandler,
     GetSalePaymentsQueryHandler,
+    SaleBranchScope,
 ]

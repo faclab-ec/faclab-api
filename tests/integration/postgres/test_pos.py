@@ -750,6 +750,39 @@ def test_a_cashier_limited_to_a_branch_cant_operate_another(
     assert error["code"] == "BRANCH_ACCESS_DENIED"
 
 
+def test_the_admin_sales_are_those_of_the_users_branches(
+    api, client, admin_api, auth_headers, cashier, terminal, product, shift, north
+):
+    """FQA-H-23: the list, the detail and the invoice resend"""
+    home, away = terminal["branchId"], north["branch"]["id"]
+    here = _quick_sale(api, product["id"], 1, "11.50")
+    make_movement(admin_api, product["id"], 5, north["location"]["id"])
+    north_api = Api(client, at_terminal(cashier, north["terminal"]))
+    north_api.post("/api/pos/shifts/open", {"openingBalance": "0"})
+    there = _quick_sale(north_api, product["id"], 1, "11.50")
+    limited = Api(
+        client, auth_headers(Role.MANAGER, username="norte", branch_ids=[away])
+    )
+
+    def listed(user: Api, **params) -> set[int]:
+        return {sale["id"] for sale in user.get("/api/admin/sales", params=params)}
+
+    assert listed(admin_api) == {here["id"], there["id"]}
+    assert listed(admin_api, branchId=home) == {here["id"]}
+    assert listed(limited) == listed(limited, branchId=away) == {there["id"]}
+    denied = limited.error("GET", "/api/admin/sales", 403, params={"branchId": home})
+    assert denied["code"] == "BRANCH_ACCESS_DENIED"
+
+    for path in ("", "/items", "/payments"):
+        assert limited.get(f"/api/admin/sales/{there['id']}{path}")
+        unseen = limited.error("GET", f"/api/admin/sales/{here['id']}{path}", 404)
+        assert unseen["code"] == "NOT_FOUND"
+    not_sent = limited.error(
+        "POST", f"/api/admin/sales/{here['id']}/request-invoice", 404
+    )
+    assert not_sent["code"] == "NOT_FOUND"
+
+
 def test_a_sale_is_refunded_in_its_own_branch(
     api, client, cashier, product, shift, north
 ):
