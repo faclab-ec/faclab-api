@@ -4,7 +4,7 @@ JWT-based authentication (Ed25519-signed tokens, public keys at `/.well-known/jw
 
 ## Tenants and memberships
 
-A **tenant** is a company: one taxpayer with one RUC (`tenants`). Users are global: the username and the email are unique across the platform, and the password and full name are the same in every tenant. A **membership** (`memberships`) gives a user a role in a tenant, so the same person can be the ADMIN of one company and a VIEWER of another (an outside accountant, for example).
+A **tenant** is a company: one taxpayer with one RUC (`tenants`). Users are global: the username and the email are unique across the platform whatever their case (`Ana` and `ana` are the same user: they are stored, looked up and locked out without surrounding spaces and in lowercase, `normalize_identifier` in `src/auth/domain/identity.py`, with two CHECKs on `users`; QA FQA-H-27), and the password and full name are the same in every tenant. A **membership** (`memberships`) gives a user a role in a tenant, so the same person can be the ADMIN of one company and a VIEWER of another (an outside accountant, for example).
 
 Every session and every token belongs to one tenant: the `tid` claim. Role and permissions are those of the membership in that tenant. Tenants are created with the platform CLI (`python -m src.tenancy.provision`, see [Provisioning tenants](#provisioning-tenants)).
 
@@ -97,8 +97,9 @@ Decided on 2026-11-30 (ASVS 7.1.1, 7.1.2, 7.3.1, 7.3.2, 7.4.1):
 | `too_short` / `too_long` | 12 to 128 characters (ASVS 6.2.1, 6.2.9) |
 | `common` | It is, or its core without the digits and symbols around it is, in the list of common and breached passwords: SecLists' 100,000 most used of 10 million breached ones plus its Spanish lists (MIT; source and checksums in `src/auth/infra/data/README.md`) and a hand-kept list of Ecuador and the trade (`common-passwords-ec.txt`). Numbers read as letters count (`P4ssw0rd2026`). A local list: a password is never sent anywhere (ASVS 6.2.4, 6.2.12) |
 | `context` | It contains a word of its context (ASVS 6.1.2, 6.2.11): `faclab`, `ferreteria`, the username, the email's local part and the full name of the user, the legal and trade name of the tenant (each word of 4 letters or more) and its RUC and the cédula in it |
+| `same_as_current` | Only when users change their own: the new one is the current one, so a temporary password can't stay (QA FQA-H-24) |
 
-Comparisons ignore accents and case. Hashes are bcrypt over an HMAC-SHA256 of the password (passlib's `bcrypt_sha256`), so every byte counts: plain bcrypt only reads 72 (ASVS 6.2.8). Hashes of plain bcrypt from before S9.4 still verify, never against a password over 72 bytes, and the right password replaces them at login.
+Comparisons ignore accents and case (except `same_as_current`, the exact password). Hashes are bcrypt over an HMAC-SHA256 of the password (passlib's `bcrypt_sha256`), so every byte counts: plain bcrypt only reads 72 (ASVS 6.2.8). Hashes of plain bcrypt from before S9.4 still verify, never against a password over 72 bytes, and the right password replaces them at login.
 
 ## Second factor (S9.5)
 

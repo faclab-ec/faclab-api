@@ -17,6 +17,7 @@ from src.auth.domain.exceptions import (
     EmailAlreadyExistsError,
     UsernameAlreadyExistsError,
 )
+from src.auth.domain.identity import normalize_identifier
 from src.auth.domain.two_factor import TwoFactor
 from src.auth.infra.mappers import (
     AuthSessionMapper,
@@ -54,10 +55,10 @@ class SqlAlchemyUserRepository(SqlAlchemyRepository[User], UserRepository):
         self.membership_mapper = membership_mapper
 
     def get_by_username(self, username: str) -> User | None:
-        return self.first(username=username)
+        return self.first(username=normalize_identifier(username))
 
     def get_by_email(self, email: str) -> User | None:
-        return self.first(email=email)
+        return self.first(email=normalize_identifier(email))
 
     def has_two_factor(self, user_id: int) -> bool:
         statement = select(UserTwoFactorModel.id).where(
@@ -222,7 +223,9 @@ class SqlAlchemyLoginFailureRepository(LoginFailureRepository):
 
     def clear_for_username(self, username: str) -> None:
         self.session.execute(
-            delete(LoginFailureModel).where(LoginFailureModel.username == username)
+            delete(LoginFailureModel).where(
+                LoginFailureModel.username == normalize_identifier(username)
+            )
         )
         self.session.flush()
 
@@ -331,7 +334,9 @@ def _members(tenant_id: UUID):
 def _by_key(statement, username: str | None, ip_address: str | None):
     """Failures of a username, or of a client IP"""
     if username is not None:
-        return statement.where(LoginFailureModel.username == username)
+        return statement.where(
+            LoginFailureModel.username == normalize_identifier(username)
+        )
     if ip_address is not None:
         return statement.where(LoginFailureModel.ip_address == ip_address)
     raise ValueError("username or ip_address is required")

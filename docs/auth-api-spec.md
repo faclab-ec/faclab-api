@@ -116,7 +116,7 @@ Admin: `user:manage`, `audit:read`, `import:write` (S5.8)
 { "username": "admin", "password": "ChangeMe123!" }
 ```
 
-Validation: `username` 1..64 chars, `password` 1..128 chars.
+Validation: `username` 1..64 chars, `password` 1..128 chars. The username's case doesn't matter: `Admin` and `admin` are the same user.
 
 **200 Response, one active tenant**: the session opens in it (plus `Set-Cookie: __Secure-faclab_refresh=...; HttpOnly; Secure; Max-Age=<what is left of the session>; Path=/api/auth; SameSite=strict`)
 ```json
@@ -287,7 +287,7 @@ Use this to build the in-memory session (`tenant`, `role`, `permissions: Set<str
 ```json
 { "currentPassword": "old", "newPassword": "<12 to 128 characters>" }
 ```
-Validation: the password policy (S9.4, `docs/auth-spec.md`): 12 to 128 characters, not a common or breached password, without the tenant's name or RUC, the username, the email or the full name. Refused: 422 `WEAK_PASSWORD` with `reason` (`too_short`, `too_long`, `common`, `context`).
+Validation: the password policy (S9.4, `docs/auth-spec.md`): 12 to 128 characters, not a common or breached password, without the tenant's name or RUC, the username, the email or the full name. Refused: 422 `WEAK_PASSWORD` with `reason` (`too_short`, `too_long`, `common`, `context`, `same_as_current` when it is the current one).
 
 **204 No Content** on success (no body).
 
@@ -509,7 +509,7 @@ Since there is no email-based self-service reset yet, the procedure for a user w
 | `AUTHENTICATION_REQUIRED` | 401 | No `Authorization` header on a protected route (S9.4; before, 403 `PERMISSION_DENIED`) | Force login |
 | `SESSION_ENDED` | 401 | The access token's session was closed (logout elsewhere, removed, new role, branches or password, closed by an admin) or reached its maximum age (S9.4) | Force re-login and say the session ended; a refresh won't help |
 | `AUTH_UNAVAILABLE` | 503 | The token's session couldn't be read | Retry; don't sign out |
-| `WEAK_PASSWORD` | 422 | A new password breaks the policy; `reason`: `too_short`, `too_long`, `common`, `context` | Show the reason's message on the password field |
+| `WEAK_PASSWORD` | 422 | A new password breaks the policy; `reason`: `too_short`, `too_long`, `common`, `context`, `same_as_current` (only in §4.2) | Show the reason's message on the password field |
 | `LOGIN_LOCKED` | 429 | Too many failed logins (passwords or second-factor codes) for the username or the client IP | Show the lockout message; let the user retry later |
 | `INVALID_TWO_FACTOR_CODE` | 401 | Wrong, expired or already used second-factor code (S9.5) | Field error; let the user type the next code |
 | `TWO_FACTOR_REQUIRED` | 403 | Switching into a tenant whose role requires the second factor, without it (S9.5) | Keep the session; send the user to set it up |

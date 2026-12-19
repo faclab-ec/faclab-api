@@ -2,7 +2,9 @@ import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
+import pytest
 from sqlalchemy.exc import IntegrityError
 
 from src.shared.domain.exceptions import InvalidTaxIdError
@@ -293,3 +295,68 @@ def test_invalid_value_errors_do_not_log_the_value(json_logs):
     lines = json_logs()
     assert next(line for line in lines if line["event"] == "domain_error")
     assert _EMAIL.replace("@", "") not in json.dumps(lines)
+
+
+def _raised_by(run) -> Exception:
+    try:
+        run()
+    except Exception as error:
+        return error
+    raise AssertionError("it should be refused")
+
+
+def _create_user_with_a_taken_email():
+    from src.auth.app.commands.create_user import (
+        CreateUserCommand,
+        CreateUserCommandHandler,
+    )
+
+    users = MagicMock()
+    users.get_by_username.return_value = None
+    CreateUserCommandHandler(users, *(MagicMock() for _ in range(6))).handle(
+        CreateUserCommand(tenant_id=uuid4(), username="ana", email=_EMAIL)
+    )
+
+
+def _create_operator_with_a_taken_email():
+    from src.platform_console.app.commands.operators import (
+        CreatePlatformOperatorCommand,
+        CreatePlatformOperatorCommandHandler,
+    )
+
+    users = MagicMock()
+    users.get_by_username.return_value = None
+    CreatePlatformOperatorCommandHandler(
+        users, MagicMock(), MagicMock(), MagicMock()
+    ).handle(CreatePlatformOperatorCommand("ana", _EMAIL, "x"))
+
+
+def _look_up_an_unknown_customer():
+    from src.customers.app.queries.customer import (
+        GetCustomerByTaxIdQuery,
+        GetCustomerByTaxIdQueryHandler,
+    )
+
+    customers = MagicMock()
+    customers.first.return_value = None
+    GetCustomerByTaxIdQueryHandler(customers).handle(
+        GetCustomerByTaxIdQuery(tax_id=_CEDULA)
+    )
+
+
+@pytest.mark.parametrize(
+    ("run", "status", "value"),
+    [
+        (_create_user_with_a_taken_email, 409, _EMAIL),
+        (_create_operator_with_a_taken_email, 409, _EMAIL),
+        (_look_up_an_unknown_customer, 404, _CEDULA),
+    ],
+)
+def test_domain_errors_do_not_quote_personal_data(json_logs, run, status, value):
+    answered, body = _dispatch(_raised_by(run))
+
+    assert answered == status
+    lines = json_logs()
+    assert next(line for line in lines if line["event"] == "domain_error")
+    assert value not in json.dumps(lines)
+    assert value not in json.dumps(body)

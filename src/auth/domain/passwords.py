@@ -41,6 +41,7 @@ class WeakPasswordReason(StrEnum):
     TOO_LONG = "too_long"
     COMMON = "common"
     CONTEXT = "context"
+    SAME_AS_CURRENT = "same_as_current"
 
 
 _MESSAGES = {
@@ -49,6 +50,9 @@ _MESSAGES = {
     WeakPasswordReason.COMMON: "password is too common or appeared in a breach",
     WeakPasswordReason.CONTEXT: (
         "password contains the company's, the user's or the platform's name"
+    ),
+    WeakPasswordReason.SAME_AS_CURRENT: (
+        "the new password must be different from the current one"
     ),
 }
 

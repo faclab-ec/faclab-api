@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -19,6 +20,13 @@ from src.shared.infra.database import Base
 
 class UserModel(Base):
     __tablename__ = "users"
+    # One way to write each one (FQA-H-27): the unique indexes compare the case
+    __table_args__ = (
+        CheckConstraint(
+            "username = lower(username)", name="ck_users_username_lowercase"
+        ),
+        CheckConstraint("email = lower(email)", name="ck_users_email_lowercase"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(

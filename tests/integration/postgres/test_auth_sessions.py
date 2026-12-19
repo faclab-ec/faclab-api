@@ -9,6 +9,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from src.auth.infra.cookies import refresh_cookie_name
 from src.auth.infra.session_purge import purge_finished
@@ -287,3 +288,43 @@ def test_the_worker_purges_old_finished_sessions(client, cashier, pg_engine):
         assert conn.execute(text("SELECT count(*) FROM auth_sessions")).scalar() == 2
     assert _refresh(client, purged_cookie).status_code == 401
     assert _refresh(client, kept_cookie).status_code == 200
+
+
+# The username and the email, whatever their case (FQA-H-27)
+
+
+def test_the_case_does_not_make_another_user(client, admin, cashier):
+    for username, email in (
+        ("Caja1", "otra@test.local"),
+        ("otra", "CAJA1@test.local"),
+    ):
+        response = client.post(
+            "/api/admin/users",
+            json={
+                "username": username,
+                "email": email,
+                "password": PASSWORD,
+                "role": 5,
+            },
+            headers=admin,
+        )
+        assert response.status_code == 409, response.text
+        assert _error_code(response) in (
+            "USERNAME_ALREADY_EXISTS",
+            "EMAIL_ALREADY_EXISTS",
+        )
+
+
+def test_the_case_does_not_matter_to_log_in_nor_to_the_lockout(client, cashier):
+    assert _login(client, username=" CAJA1 ").status_code == 200
+
+    for username in ("caja1", "Caja1", "CAJA1", "cajA1", " caja1"):
+        assert _error_code(_login(client, "wrong", username)) == "INVALID_CREDENTIALS"
+    assert _error_code(_login(client, username="caja1")) == "LOGIN_LOCKED"
+
+
+def test_the_database_refuses_another_case(pg_engine, cashier):
+    for column in ("username", "email"):
+        with pytest.raises(IntegrityError) as error, pg_engine.begin() as connection:
+            connection.execute(text(f"UPDATE users SET {column} = upper({column})"))
+        assert f"ck_users_{column}_lowercase" in str(error.value.orig)
