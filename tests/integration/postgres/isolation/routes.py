@@ -591,7 +591,8 @@ ROUTES: dict[str, Route] = {
     f"GET {ADMIN}/supplier-payments/{{id}}": Route(path=("supplier_payment",)),
     # Sales (admin)
     f"GET {ADMIN}/sales": Route(
-        query=lambda ids: {"customerId": ids["customer"]}, refs=("customer",)
+        query=lambda ids: {"customerId": ids["customer"], "branchId": ids["branch"]},
+        refs=("customer", "branch"),
     ),
     f"GET {ADMIN}/sales/{{sale_id}}": Route(path=("sale",)),
     f"GET {ADMIN}/sales/{{sale_id}}/items": Route(path=("sale",)),
