@@ -90,6 +90,15 @@ Gestion del catalogo de productos con categorias.
 - `construction_material_code` (opcional): subcategoria de material de construccion
 - `is_active`, `is_service`, `min_stock`, `max_stock`, `reorder_point`, `lead_time_days`, `created_at`
 
+**Producto inactivo (QA FQA-H-45):** `is_active = false` es un articulo descontinuado. El punto de
+venta no lo lista ni lo encuentra, y no entra en una linea nueva de venta (tambien por
+`/api/v1/sales`), cotizacion u orden de compra, ni se cambia la cantidad de una que ya lo tenia en una
+venta o cotizacion: 400 `PRODUCT_INACTIVE`, con `productId` y `productName`. Lo que ya lo tenia sigue:
+quitar la linea, confirmar la venta, devolver, anular, recibir y los documentos de inventario. Una
+cotizacion con uno no se cobra hasta reactivarlo. La regla vive en `ProductPresentations.for_new_line`
+y `Product.ensure_active`; `resolve` no la aplica, porque tambien calcula los precios del carrito y de
+las cotizaciones. `GET /api/admin/products` muestra todos y filtra con `isActive`.
+
 **Materiales de construccion (S4.6):** los materiales de la Res. NAC-DGERCGC24-00000013 llevan su codigo de la Tabla 31 del Anexo 23 de la ficha tecnica offline (version 2.34). `constructionMaterialCode` es opcional y solo acepta los 18 codigos de `ConstructionMaterialCode`. Con un codigo, el producto debe tener la tarifa de `CONSTRUCTION_MATERIAL_TAX_CODE` (IVA 5%, en `src/shared/domain/tax.py`); otra tarifa responde 400 `CONSTRUCTION_MATERIAL_TAX_MISMATCH`, al crear y al editar. Un producto con IVA 5% sin codigo sigue permitido. Como un PUT reemplaza el producto, enviarlo sin el codigo lo borra. El codigo viaja en `sales.confirmed` y `credit_notes.requested`, y faclab-invoicing lo escribe en `codigoAuxiliar` de la factura y en `codigoAdicional` de la nota de credito, en lugar del SKU. Los productos existentes no se reclasifican: cada empresa elige el codigo y la tarifa de sus materiales.
 
 **Presentaciones (S5.2):** una ferreteria compra por caja o rollo y vende por unidad o metro. Cada
@@ -797,7 +806,7 @@ completo o usuario del token en ese momento; con el token de un cliente de integ
 `actor_integration_id` y el nombre del cliente, sin usuario), `action` (`<recurso>.<verbo>`),
 `resource_type`/`resource_id`, `branch_id` (la del recurso; si no la tiene, la de
 `X-Branch-Id`), `source` (`request`, `message`, `task`), `request_id` (el `X-Request-Id`) y
-`before`/`after` con solo los campos relevantes (dinero como texto decimal; nunca contrasenas,
+`before`/`after` con solo los campos relevantes (dinero como texto decimal, sin ceros de relleno: `12.5`; nunca contrasenas,
 tokens ni correos). Sin claves foraneas al recurso: la entrada sobrevive a su borrado.
 
 **Registro:** cada handler del catalogo llama `AuditTrail.record(...)`

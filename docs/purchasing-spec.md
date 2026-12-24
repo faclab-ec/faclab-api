@@ -756,6 +756,7 @@ Todas las respuestas de error siguen el formato estándar:
 | Código HTTP | `errorCode`        | Casos típicos                              |
 | ----------- | ------------------ | ------------------------------------------ |
 | 400         | `INVALID_PURCHASE_ORDER_STATUS` | Operación no permitida en el estado actual de la orden |
+| 400         | `PRODUCT_INACTIVE` | Agregar a la orden un producto inactivo (lo ya pedido se recibe igual) |
 | 400         | `EXCEEDS_PENDING_QUANTITY` | Recibir más unidades de las pendientes |
 | 400         | `PURCHASE_ORDER_NOT_RETURNABLE` | Devolución de una orden sin nada recibido por devolver (S5.7) |
 | 400         | `EXCEEDS_RETURNABLE_QUANTITY` | Devolver más de lo recibido menos lo ya devuelto (S5.7) |

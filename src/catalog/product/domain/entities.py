@@ -6,6 +6,7 @@ from src.catalog.product.domain.exceptions import (
     BasePresentationFixedError,
     ConstructionMaterialTaxMismatchError,
     InvalidPresentationFactorError,
+    ProductInactiveError,
 )
 from src.shared.domain.entities import Entity
 from src.shared.domain.tax import (
@@ -63,6 +64,13 @@ class Product(Entity):
         ):
             raise ConstructionMaterialTaxMismatchError()
 
+    def ensure_active(self) -> None:
+        """An inactive product is discontinued: it enters no new line of a sale,
+        a quote or a purchase order (QA FQA-H-45). What already has it goes on:
+        refunds, cancellations, receipts, inventory."""
+        if not self.is_active:
+            raise ProductInactiveError(self.id, self.name)
+
 
 # Escala de los precios de una presentación, la de MoneyColumn
 PRICE_SCALE = Decimal("0.000001")
@@ -107,15 +115,11 @@ class ProductPresentation(Entity):
         """Una cantidad en esta presentación, en unidades base"""
         return quantity * self.factor
 
-    def effective_sale_price(
-        self, product_price: Decimal | float | None
-    ) -> Decimal | None:
+    def effective_sale_price(self, product_price: Decimal | None) -> Decimal | None:
         """Precio de venta de una unidad de esta presentación"""
         return _effective(self.sale_price, product_price, self.factor)
 
-    def effective_purchase_price(
-        self, product_cost: Decimal | float | None
-    ) -> Decimal | None:
+    def effective_purchase_price(self, product_cost: Decimal | None) -> Decimal | None:
         """Costo de una unidad de esta presentación"""
         return _effective(self.purchase_price, product_cost, self.factor)
 
@@ -152,16 +156,13 @@ class ProductPresentation(Entity):
 
 
 def _effective(
-    own: Decimal | float | None,
-    product_value: Decimal | float | None,
-    factor: Decimal,
+    own: Decimal | None, product_value: Decimal | None, factor: Decimal
 ) -> Decimal | None:
-    # A product built from a request may carry its prices as floats
     if own is not None:
-        return Decimal(str(own))
+        return own
     if product_value is None:
         return None
-    return (Decimal(str(product_value)) * factor).quantize(PRICE_SCALE)
+    return (product_value * factor).quantize(PRICE_SCALE)
 
 
 def line_name(

@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from src.auth.domain.exceptions import BranchAccessDeniedError
+from src.catalog.product.domain.entities import Product
+from src.catalog.product.domain.exceptions import ProductInactiveError
 from src.customers.domain.entities import Customer
 from src.organization.domain.exceptions import BranchInactiveError
 from src.organization.domain.numbering import DocumentType
@@ -127,6 +129,17 @@ def _add_handler(quotes, items, prices=None):
         items,
         products,
         prices.presentations if prices else pricing().presentations,
+        FakeProductQuantities(),
+        prices or pricing(),
+        views(),
+    )
+
+
+def _update_handler(quotes, items, prices=None, products=None):
+    return UpdateQuoteItemCommandHandler(
+        quotes,
+        items,
+        products or catalog()[0],
         FakeProductQuantities(),
         prices or pricing(),
         views(),
@@ -294,9 +307,7 @@ def test_another_quantity_takes_the_price_of_its_tier():
     quotes = InMemoryQuotes(draft(customer_id=6))
     items = InMemoryQuoteItems(line(unit_price=Decimal("8.90")))
 
-    result = UpdateQuoteItemCommandHandler(
-        quotes, items, FakeProductQuantities(), _wholesale_pricing(), views()
-    ).handle(
+    result = _update_handler(quotes, items, _wholesale_pricing()).handle(
         UpdateQuoteItemCommand(
             quote_id=1, item_id=1, quantity=Decimal(10), discount=Decimal(5)
         )
@@ -306,6 +317,26 @@ def test_another_quantity_takes_the_price_of_its_tier():
     assert (item["unit_price"], item["discount"]) == (Decimal("8.00"), Decimal(5))
     # 10 × 8.00 − 5%
     assert result["subtotal"] == Decimal("76.00")
+
+
+def test_an_inactive_product_takes_no_more_quantity():
+    """QA FQA-H-45: its line can be left as it is or removed"""
+    products = Mock()
+    products.get_by_id.return_value = Product(
+        id=100, name="Cemento", sku="FERR-003", is_active=False
+    )
+    quotes, items = InMemoryQuotes(draft()), InMemoryQuoteItems(line())
+    handler = _update_handler(quotes, items, products=products)
+
+    with pytest.raises(ProductInactiveError):
+        handler.handle(
+            UpdateQuoteItemCommand(quote_id=1, item_id=1, quantity=Decimal(10))
+        )
+
+    removed = RemoveQuoteItemCommandHandler(quotes, items, views()).handle(
+        RemoveQuoteItemCommand(quote_id=1, item_id=1)
+    )
+    assert removed["items"] == []
 
 
 def test_an_item_of_another_quote_is_not_found():

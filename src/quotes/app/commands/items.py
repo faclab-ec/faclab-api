@@ -70,7 +70,7 @@ class AddQuoteItemCommandHandler(CommandHandler[AddQuoteItemCommand, dict]):
         product = self.products.get_by_id(command.product_id)
         if product is None:
             raise NotFoundError(f"Product with id {command.product_id} not found")
-        presentation = self.presentations.resolve(product, command.presentation_id)
+        presentation = self.presentations.for_new_line(product, command.presentation_id)
         quantity = Decimal(command.quantity)
         self.quantities.ensure_for_presentation(product, presentation.factor, quantity)
         item = QuoteItem(
@@ -108,12 +108,14 @@ class UpdateQuoteItemCommandHandler(CommandHandler[UpdateQuoteItemCommand, dict]
         self,
         quotes: QuoteRepository,
         items: QuoteItemRepository,
+        products: ProductRepository,
         quantities: ProductQuantities,
         pricing: QuotePricing,
         views: QuoteViews,
     ):
         self.quotes = quotes
         self.items = items
+        self.products = products
         self.quantities = quantities
         self.pricing = pricing
         self.views = views
@@ -125,6 +127,9 @@ class UpdateQuoteItemCommandHandler(CommandHandler[UpdateQuoteItemCommand, dict]
         quote.ensure_draft("update items in")
         item = _item_of(self.items, quote, command.item_id)
         if command.quantity is not None:
+            product = self.products.get_by_id(item.product_id)
+            if product is not None:
+                product.ensure_active()
             quantity = Decimal(command.quantity)
             self.quantities.ensure_in_presentations(
                 [(item.product_id, item.unit_factor, quantity)]

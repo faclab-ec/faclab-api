@@ -74,11 +74,21 @@ class ProductPresentations:
         base = self.presentations.base_of(product_id)
         return base.barcode if base else None
 
+    def for_new_line(
+        self, product: Product, presentation_id: int | None
+    ) -> ProductPresentation:
+        """La presentación de una línea nueva de una venta, una cotización o una
+        orden de compra: el producto también tiene que estar activo (QA
+        FQA-H-45)"""
+        product.ensure_active()
+        return self.resolve(product, presentation_id)
+
     def resolve(
         self, product: Product, presentation_id: int | None
     ) -> ProductPresentation:
-        """La presentación de una línea nueva: la indicada, del producto y activa,
-        o la base"""
+        """La presentación indicada, del producto y activa, o la base. No mira si el
+        producto está activo: así se calcula el precio de un carrito o de una
+        cotización que lo tienen; una línea nueva usa `for_new_line`"""
         if presentation_id is None:
             base = self.presentations.base_of(product.require_id())
             # Every product has one since S5.2; an unsaved stand-in keeps a

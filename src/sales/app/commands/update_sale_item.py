@@ -9,6 +9,7 @@ from src.catalog.product.app.repositories import (
     ProductPresentationRepository,
     ProductRepository,
 )
+from src.catalog.product.domain.entities import Product
 from src.pricing.app.resolver import PriceResolver
 from src.sales.app.repositories import SaleItemRepository, SaleRepository
 from src.sales.domain.entities import Sale, SaleItem
@@ -69,12 +70,15 @@ class UpdateSaleItemCommandHandler(CommandHandler[UpdateSaleItemCommand, dict]):
             raise SaleItemNotInSaleError(command.sale_item_id, command.sale_id)
 
         if command.quantity is not None:
+            product = self.products.get_by_id(sale_item.product_id)
+            if product is not None:
+                product.ensure_active()
             self.quantities.ensure_in_presentations(
                 [(sale_item.product_id, sale_item.unit_factor, command.quantity)]
             )
             sale_item.quantity = command.quantity
-            if sale_item.price_override is None:
-                self._reprice(sale, sale_item)
+            if product is not None and sale_item.price_override is None:
+                self._reprice(sale, sale_item, product)
         if command.discount is not None:
             sale_item.discount = command.discount
 
@@ -91,11 +95,8 @@ class UpdateSaleItemCommandHandler(CommandHandler[UpdateSaleItemCommand, dict]):
         result["subtotal"] = sale_item.subtotal
         return result
 
-    def _reprice(self, sale: Sale, item: SaleItem) -> None:
+    def _reprice(self, sale: Sale, item: SaleItem, product: Product) -> None:
         """El precio de lista de la línea con su cantidad nueva"""
-        product = self.products.get_by_id(item.product_id)
-        if product is None:
-            return
         # Its own presentation, even if it was deactivated after it was added
         presentation = (
             self.presentation_repo.get_by_id(item.presentation_id)

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from wireup import injectable
 
 from src.catalog.product.app.repositories import ProductRepository
+from src.catalog.product.domain.exceptions import ProductInactiveError
 from src.customers.app.repositories import CustomerRepository
 from src.inventory.location.app.repositories import LocationRepository
 from src.inventory.warehouse.app.repositories import WarehouseRepository
@@ -156,13 +157,18 @@ class CreateApiSaleCommandHandler(CommandHandler[CreateApiSaleCommand, dict]):
 
     def _ensure_products(self, items: list[dict]) -> None:
         ids = {item["product_id"] for item in items}
-        found = {product.require_id() for product in self.products.get_by_ids(ids)}
+        found = {
+            product.require_id(): product for product in self.products.get_by_ids(ids)
+        }
         for index, item in enumerate(items):
-            if item["product_id"] not in found:
+            product = found.get(item["product_id"])
+            field_name = f"items.{index}.productId"
+            if product is None:
                 raise ReferenceNotFoundError(
-                    f"Product {item['product_id']} not found",
-                    f"items.{index}.productId",
+                    f"Product {item['product_id']} not found", field_name
                 )
+            if not product.is_active:
+                raise ProductInactiveError(product.id, product.name, field_name)
 
     @staticmethod
     def _ensure_payment_methods(payments: list[dict]) -> None:

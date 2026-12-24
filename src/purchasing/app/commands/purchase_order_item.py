@@ -55,7 +55,7 @@ class AddPurchaseOrderItemCommandHandler(
         # An unknown product is left to its foreign key (422 REFERENCE_NOT_FOUND)
         product = self.products.get_by_id(command.product_id)
         presentation = (
-            self.presentations.resolve(product, command.presentation_id)
+            self.presentations.for_new_line(product, command.presentation_id)
             if product is not None
             else None
         )

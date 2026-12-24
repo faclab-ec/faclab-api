@@ -323,6 +323,7 @@ interface PosQuote extends Omit<Quote, 'items'> {
 | `QUOTE_WITHOUT_ITEMS` | 400 | enviar o aceptar sin ítems |
 | `QUOTE_EXPIRED` | 400 | enviar, aceptar o cobrar una vencida |
 | `PRODUCT_WITHOUT_PRICE` | 400 | un producto sin precio en sus listas ni propio |
+| `PRODUCT_INACTIVE` | 400 | agregar un producto inactivo, cambiar la cantidad de su línea o cobrar una cotización que lo tiene |
 | `QUOTE_EMAIL_REQUIRED` | 422 | correo sin destinatario |
 | `EMAIL_DISABLED` | 400 | `EMAIL_ENABLED=false` |
 | `EMAIL_DELIVERY_FAILED` | 502 | el servidor SMTP rechazó o no respondió |

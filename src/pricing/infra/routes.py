@@ -216,7 +216,6 @@ class PriceListRouter:
         (`PRICE_LIST_ITEM_ALREADY_EXISTS`, 409); the general list only takes
         tiers (`DEFAULT_PRICE_LIST_BASE_PRICE`, 400)."""
         result = handler.handle(
-            # dict() keeps the Decimals that model_dump() turns into floats
             CreatePriceListItemCommand(price_list_id=id, **dict(body))
         )
         return DataResponse(
