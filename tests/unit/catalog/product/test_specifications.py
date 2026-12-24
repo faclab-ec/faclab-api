@@ -67,8 +67,9 @@ def test_product_by_sku_spec():
     product_match = Product(id=1, sku="SKU-001", name="Product 1")
     product_no_match = Product(id=2, sku="SKU-002", name="Product 2")
 
-    spec = ProductBySku(sku="SKU-001")
+    spec = ProductBySku(sku="sku-001")
 
+    # QA FQA-H-42: whatever its case
     assert spec.is_satisfied_by(product_match) is True
     assert spec.is_satisfied_by(product_no_match) is False
 
@@ -80,7 +81,9 @@ def test_product_by_sku_sql_criteria():
     criteria = spec.to_query_criteria()
 
     assert len(criteria) == 1
-    assert str(criteria[0].compile()) == str((ProductModel.sku == "SKU-001").compile())
+    compiled = criteria[0].compile()
+    assert str(compiled) == "lower(products.sku) = :lower_1"
+    assert compiled.params == {"lower_1": "sku-001"}
 
 
 def test_combined_specifications():

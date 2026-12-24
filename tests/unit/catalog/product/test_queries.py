@@ -22,6 +22,12 @@ from tests.presentations import FakeProductPresentations
 from tests.quantities import FakeProductQuantities
 
 
+def _no_categories() -> Mock:
+    categories = Mock()
+    categories.get_by_ids.return_value = []
+    return categories
+
+
 # Product Query Tests
 def test_get_all_products_query_handler():
     """Test GetAllProductsQueryHandler returns all products."""
@@ -38,7 +44,7 @@ def test_get_all_products_query_handler():
     }
 
     handler = GetAllProductsQueryHandler(
-        mock_repo, FakeProductQuantities(), FakeProductPresentations()
+        mock_repo, FakeProductQuantities(), FakeProductPresentations(), _no_categories()
     )
     query = GetAllProductsQuery()
 
@@ -56,7 +62,7 @@ def test_get_all_products_with_search_and_category():
     mock_repo.paginate_by_spec.return_value = {"total": 0, "items": []}
 
     GetAllProductsQueryHandler(
-        mock_repo, FakeProductQuantities(), FakeProductPresentations()
+        mock_repo, FakeProductQuantities(), FakeProductPresentations(), _no_categories()
     ).handle(GetAllProductsQuery(category_id=3, search="lap"))
 
     spec = mock_repo.paginate_by_spec.call_args.args[0]
@@ -78,7 +84,7 @@ def test_get_all_products_with_category_filter():
     }
 
     handler = GetAllProductsQueryHandler(
-        mock_repo, FakeProductQuantities(), FakeProductPresentations()
+        mock_repo, FakeProductQuantities(), FakeProductPresentations(), _no_categories()
     )
     query = GetAllProductsQuery(category_id=1)
 
@@ -150,7 +156,7 @@ def test_get_all_categories_query_handler():
         Category(id=1, name="Electronics", description="Electronic items"),
         Category(id=2, name="Books", description="Book items"),
     ]
-    mock_repo.paginate.return_value = {
+    mock_repo.paginate_by_spec.return_value = {
         "total": 2,
         "limit": None,
         "offset": None,
@@ -166,7 +172,21 @@ def test_get_all_categories_query_handler():
     assert result["items"][0]["id"] == 1
     assert result["items"][1]["id"] == 2
     assert result["total"] == 2
-    mock_repo.paginate.assert_called_once_with(limit=None, offset=None)
+    mock_repo.paginate_by_spec.assert_called_once_with(
+        ANY, limit=None, offset=None, order_by="name"
+    )
+
+
+def test_get_all_categories_searches_the_name():
+    """QA FQA-H-37: the product's category select searches on the server"""
+    mock_repo = Mock()
+    mock_repo.paginate_by_spec.return_value = {"total": 0, "items": []}
+
+    GetAllCategoriesQueryHandler(mock_repo).handle(GetAllCategoriesQuery(search="HERR"))
+
+    spec = mock_repo.paginate_by_spec.call_args.args[0]
+    assert spec.is_satisfied_by(Category(name="Herramientas", description=None))
+    assert not spec.is_satisfied_by(Category(name="Pinturas", description=None))
 
 
 def test_get_category_by_id_handler():

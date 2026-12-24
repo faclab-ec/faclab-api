@@ -59,7 +59,7 @@ class ProductInput(PublicInput):
 
 
 class ProductListParams(SyncParams):
-    sku: str | None = None
+    sku: str | None = Field(None, description="Exact SKU, whatever its case")
     barcode: str | None = Field(None, description="Of any of its presentations")
     search: str | None = Field(
         None, description="In the name or SKU, or an active presentation's barcode"

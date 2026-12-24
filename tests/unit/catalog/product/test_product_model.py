@@ -57,7 +57,9 @@ def test_deleting_product_without_history_succeeds(session):
     assert session.get(ProductModel, 1) is None
 
 
-def test_deleting_category_keeps_its_products_in_the_tenant(session):
+def test_a_category_with_products_is_not_deleted(session):
+    """QA FQA-H-35: the foreign key backs up the command; the ORM no longer
+    leaves the products without their category"""
     category = CategoryModel(id=1, name="Herramientas")
     session.add(category)
     session.flush()
@@ -66,8 +68,27 @@ def test_deleting_category_keeps_its_products_in_the_tenant(session):
     session.commit()
 
     session.delete(category)
-    session.commit()
+    with pytest.raises(IntegrityError):
+        session.flush()
+    session.rollback()
 
     product = session.get(ProductModel, 1)
-    assert product.category_id is None
+    assert product.category_id == 1
     assert product.tenant_id == TEST_TENANT_ID
+
+
+def test_category_names_are_unique_whatever_their_case(session):
+    session.add(CategoryModel(name="Herramientas"))
+    session.flush()
+
+    session.add(CategoryModel(name="HERRAMIENTAS"))
+    with pytest.raises(IntegrityError, match="UNIQUE"):
+        session.flush()
+    session.rollback()
+
+
+def test_skus_are_unique_whatever_their_case(session):
+    session.add(ProductModel(name="Martillo", sku="sku-a", unit_of_measure_id=1))
+    with pytest.raises(IntegrityError, match="UNIQUE"):
+        session.flush()
+    session.rollback()

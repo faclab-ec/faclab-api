@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 from wireup import injectable
 
+from src.catalog.uom.app.defaults import ensure_default_units
+from src.catalog.uom.app.repositories import UnitOfMeasureRepository
 from src.inventory.location.app.repositories import LocationRepository
 from src.inventory.location.domain.entities import Location
 from src.inventory.warehouse.app.repositories import WarehouseRepository
@@ -34,11 +36,11 @@ class SetUpTenantStructureCommandHandler(
 ):
     """Deja operativa una empresa nueva: la matriz (establecimiento 001), su
     punto de emisión 001, una bodega con su ubicación por defecto, una
-    terminal y su lista de precios general (S5.3). Corre en el contexto de la
-    empresa.
+    terminal, su lista de precios general (S5.3) y las unidades de medida más
+    usadas en ferretería (QA FQA-H-33). Corre en el contexto de la empresa.
 
-    Idempotente: una empresa que ya tiene sucursales queda como está, y solo
-    recibe la lista general si le falta."""
+    Idempotente: una empresa que ya tiene sucursales queda como está (también
+    sus unidades), y solo recibe la lista general si le falta."""
 
     def __init__(
         self,
@@ -48,6 +50,7 @@ class SetUpTenantStructureCommandHandler(
         locations: LocationRepository,
         terminals: PosTerminalRepository,
         price_lists: PriceListRepository,
+        units: UnitOfMeasureRepository,
     ):
         self.branches = branches
         self.emission_points = emission_points
@@ -55,11 +58,14 @@ class SetUpTenantStructureCommandHandler(
         self.locations = locations
         self.terminals = terminals
         self.price_lists = price_lists
+        self.units = units
 
     def _handle(self, command: SetUpTenantStructureCommand) -> dict:
         ensure_default_price_list(self.price_lists)
         if self.branches.count_by() > 0:
             return {"structure_created": False}
+
+        ensure_default_units(self.units)
 
         branch = self.branches.create(
             Branch(

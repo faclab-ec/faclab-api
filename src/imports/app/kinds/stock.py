@@ -16,7 +16,7 @@ from wireup import injectable
 
 from src.imports.app.columns import Column, money, quantity, text
 from src.imports.app.kinds.base import NOT_ALLOWED, NOT_FOUND, KindImporter, RowPlan
-from src.imports.app.lookups import ImportLookups, key
+from src.imports.app.lookups import ImportLookups, key, sku_key
 from src.imports.domain.entities import (
     ImportJob,
     ImportKind,
@@ -109,7 +109,7 @@ class StockImporter(KindImporter):
                 if warehouse
                 else None
             )
-            product = products.get(plan.get(SKU))
+            product = products.get(sku_key(plan.get(SKU)))
             if warehouse is None:
                 plan.error(
                     WAREHOUSE, NOT_FOUND, f"No existe la bodega {plan.get(WAREHOUSE)}"

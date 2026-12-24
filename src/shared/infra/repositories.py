@@ -1,6 +1,7 @@
 from collections.abc import Callable, Iterable
 from typing import Any, ClassVar, Generic, TypeVar
 
+import structlog
 from sqlalchemy import asc, desc, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Query, Session
@@ -8,11 +9,25 @@ from sqlalchemy.sql.elements import BinaryExpression, BooleanClauseList
 
 from src.shared.app.repositories import Repository
 from src.shared.domain.entities import Entity
-from src.shared.domain.exceptions import BaseError, NotFoundError
+from src.shared.domain.exceptions import (
+    AlreadyExistsError,
+    BaseError,
+    NotFoundError,
+    RecordInUseError,
+    ReferencedRecordNotFoundError,
+)
 from src.shared.domain.specifications import Specification
 from src.shared.domain.tenant import TenantMismatchError, require_tenant
+from src.shared.infra.database_errors import (
+    IntegrityViolation,
+    constraint_name,
+    database_error_fields,
+    integrity_violation,
+)
 from src.shared.infra.mappers import Mapper
 from src.shared.infra.tenant import tenant_criteria
+
+logger = structlog.get_logger(__name__)
 
 E = TypeVar("E", bound="Entity")
 
@@ -75,15 +90,35 @@ class SqlAlchemyRepository(Repository[E], Generic[E]):
             values["tenant_id"] = tenant_id
         return values
 
-    def _save(self) -> None:
+    def _save(self, deleting: bool = False) -> None:
+        """Flushes, and turns a unique or foreign key violation into a domain
+        error: the handler sees an expected rejection (a warning, the span
+        without error), not a failure (QA FQA-H-39). A unique constraint listed
+        in `__unique_errors__` raises its own error; any other answers as the
+        error middleware did. Other violations (a CHECK) are left as they are."""
         try:
             self.session.flush()
         except IntegrityError as exc:
-            diag = getattr(exc.orig, "diag", None)
-            error = self.__unique_errors__.get(getattr(diag, "constraint_name", ""))
+            error = self._domain_error(exc, deleting)
             if error is None:
                 raise
-            raise error() from exc
+            logger.info(
+                "integrity_error_translated",
+                error_code=error.error_code,
+                **database_error_fields(exc),
+            )
+            raise error from exc
+
+    def _domain_error(self, exc: IntegrityError, deleting: bool) -> BaseError | None:
+        known = self.__unique_errors__.get(constraint_name(exc))
+        if known is not None:
+            return known()
+        violation = integrity_violation(exc)
+        if violation is IntegrityViolation.UNIQUE:
+            return AlreadyExistsError("A record with these values already exists")
+        if violation is IntegrityViolation.FOREIGN_KEY:
+            return RecordInUseError() if deleting else ReferencedRecordNotFoundError()
+        return None
 
     def create(self, entity: E) -> E:
         """
@@ -131,7 +166,7 @@ class SqlAlchemyRepository(Repository[E], Generic[E]):
             raise NotFoundError(f"Entity with id {id} not found")
 
         self.session.delete(model)
-        self._save()
+        self._save(deleting=True)
 
     def get_by_id(self, id: int) -> E | None:
         """

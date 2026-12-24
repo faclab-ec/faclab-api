@@ -67,6 +67,32 @@ class AlreadyExistsError(ConflictError):
     error_code = "ALREADY_EXISTS"
 
 
+class RecordInUseError(ConflictError):
+    """The record can't be deleted: other records point to it (a foreign key).
+    Commands that know who uses it say so with `extra` (QA FQA-H-35)."""
+
+    error_code = "RECORD_IN_USE"
+
+    def __init__(
+        self,
+        message: str = (
+            "Cannot complete operation because this record is referenced by "
+            "other records"
+        ),
+        extra: dict[str, Any] | None = None,
+    ):
+        super().__init__(message, extra=extra)
+
+
+class ReferencedRecordNotFoundError(ApplicationError):
+    """A foreign key points to a record that doesn't exist (HTTP 422)"""
+
+    error_code = "REFERENCE_NOT_FOUND"
+
+    def __init__(self):
+        super().__init__("A referenced record does not exist")
+
+
 class IdempotencyKeyRequiredError(ValidationError):
     """A POST that creates a document or moves money came without its key"""
 
