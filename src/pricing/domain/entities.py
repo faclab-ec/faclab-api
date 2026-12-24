@@ -96,9 +96,9 @@ class PriceListItem(Entity):
 
     @staticmethod
     def _ensure_valid(price: Decimal, min_quantity: Decimal) -> None:
-        if Decimal(str(price)) < 0:
+        if price < 0:
             raise InvalidPriceListItemError("A price can't be negative")
-        if Decimal(str(min_quantity)) < 0:
+        if min_quantity < 0:
             raise InvalidPriceListItemError("A minimum quantity can't be negative")
 
     def change(self, *, price: Decimal, min_quantity: Decimal) -> None:

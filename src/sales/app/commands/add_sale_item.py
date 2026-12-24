@@ -72,7 +72,7 @@ class AddSaleItemCommandHandler(CommandHandler[AddSaleItemCommand, dict]):
         product = self.product_repo.get_by_id(command.product_id)
         if not product:
             raise NotFoundError(f"Product with id {command.product_id} not found")
-        presentation = self.presentations.resolve(product, command.presentation_id)
+        presentation = self.presentations.for_new_line(product, command.presentation_id)
         self.quantities.ensure_for_presentation(
             product, presentation.factor, command.quantity
         )

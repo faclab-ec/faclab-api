@@ -246,6 +246,10 @@ presentación admite los decimales de la unidad menos los de su factor (media ca
 enteras: 422 `QUANTITY_PRECISION_EXCEEDED`). Una presentación de otro producto responde 404 y una
 inactiva 400 `PRESENTATION_INACTIVE`. Ver `docs/modules.md` (Catálogo).
 
+**Producto inactivo:** agregarlo, cambiar la cantidad de su línea o cobrarlo en una venta rápida
+responde 400 `PRODUCT_INACTIVE`, con `productId` y `productName` en el error. Una línea agregada antes
+se puede quitar o cobrar al confirmar la venta.
+
 **Listas de precios (S5.3):** una línea nueva toma el precio de la primera lista de la venta que tenga
 uno: la del cliente, la de la sucursal de la venta y la general (sus escalas por volumen sobre el
 precio del producto); sin ninguno, el de su presentación. Dentro de una lista rige la escala con la
@@ -842,10 +846,10 @@ producto: una caja de 100 y 15 unidades suman 115 (S5.2). `total` suma cantidad 
 
 ### Productos
 
-**GET `/products`** — Listar todos
+**GET `/products`** — Listar los activos
 
-**GET `/products/search?term=coca&limit=20`** — Buscar por SKU, nombre o el código de barras de
-cualquier presentación activa
+**GET `/products/search?term=coca&limit=20`** — Buscar entre los activos por SKU, nombre o el código
+de barras de cualquier presentación activa
 
 **GET `/products/barcode?code=7861000001001`** — Lo que se escaneó (S5.2): el producto activo y la
 presentación activa de ese código, con su precio en `presentation.effectiveSalePrice`; 404 si ninguna lo

@@ -4,6 +4,12 @@ Los cambios compatibles (endpoints, campos de respuesta, campos opcionales de en
 nuevos de enums extensibles) no cambian de versión. Uno incompatible publica `/api/v2` y v1 se
 mantiene al menos seis meses con `Deprecation` y `Sunset`.
 
+## Productos inactivos — 2026-12
+
+- `POST /api/v1/sales` rechaza un producto desactivado con el código nuevo `PRODUCT_INACTIVE` (400,
+  con `field`, `productId` y `productName`). Antes lo vendía: un producto con `isActive: false` no
+  debe ofrecerse.
+
 ## Planes — 2026-11
 
 Sin cambios incompatibles.

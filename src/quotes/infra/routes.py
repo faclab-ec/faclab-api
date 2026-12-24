@@ -285,7 +285,6 @@ class QuoteRouter:
         price by hand; `PRODUCT_WITHOUT_PRICE` when there is none). Answers the
         quote with its new totals."""
         result = handler.handle(
-            # dict() keeps the Decimals that model_dump() turns into floats
             AddQuoteItemCommand(quote_id=id, **dict(body), branch_ids=user.branch_ids)
         )
         return DataResponse(data=QuoteResponse.model_validate(result), meta=meta)

@@ -6,16 +6,18 @@ from pydantic.alias_generators import to_camel
 
 from src.shared.infra.precision import QUANTITY_PRECISION, QUANTITY_SCALE
 
+# Money: a JSON number. Only the JSON is a float: `model_dump()` keeps the Decimal
+# the routes hand to commands, which compare it with what the database holds (QA
+# FQA-H-44: 12.1 as a float isn't Decimal("12.10"), so an untouched price was
+# audited as changed)
 DecimalNumber = Annotated[
     Decimal,
-    PlainSerializer(lambda v: float(v), return_type=float),
+    PlainSerializer(lambda v: float(v), return_type=float, when_used="json"),
 ]
 
 # A quantity (S5.1): a JSON number like money, read from a number or a string,
 # with at most the six decimals the database and the SRI keep. The unit of
-# measure of each product narrows it further (`ProductQuantities`). Only the
-# JSON is a float: `model_dump()` keeps the Decimal the routes hand to commands,
-# where adding it to a stock row must stay exact
+# measure of each product narrows it further (`ProductQuantities`)
 QuantityNumber = Annotated[
     Decimal,
     Field(max_digits=QUANTITY_PRECISION, decimal_places=QUANTITY_SCALE),

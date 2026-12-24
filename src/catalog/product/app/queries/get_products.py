@@ -6,6 +6,7 @@ from src.catalog.product.app.presentations import ProductPresentations
 from src.catalog.product.app.quantities import ProductQuantities
 from src.catalog.product.app.repositories import CategoryRepository, ProductRepository
 from src.catalog.product.domain.specifications import (
+    ProductByActiveStatus,
     ProductBySearchTerm,
     ProductInCategory,
 )
@@ -18,6 +19,8 @@ from src.shared.domain.specifications import Specification, all_of
 class GetAllProductsQuery(Query):
     category_id: int | None = None
     search: str | None = None
+    # None: active and inactive
+    is_active: bool | None = None
     limit: int | None = None
     offset: int | None = None
 
@@ -46,6 +49,8 @@ class GetAllProductsQueryHandler(QueryHandler[GetAllProductsQuery, dict]):
             specs.append(ProductInCategory(query.category_id))
         if query.search:
             specs.append(ProductBySearchTerm(query.search))
+        if query.is_active is not None:
+            specs.append(ProductByActiveStatus(query.is_active))
         page = self.repo.paginate_by_spec(
             all_of(specs), limit=query.limit, offset=query.offset
         )
@@ -94,6 +99,8 @@ class GetProductByIdQueryHandler(QueryHandler[GetProductByIdQuery, dict]):
 
 @dataclass
 class SearchProductsQuery(Query):
+    """La búsqueda del punto de venta: solo productos activos (QA FQA-H-45)"""
+
     search_term: str
     limit: int | None = 20
 
@@ -111,7 +118,7 @@ class SearchProductsQueryHandler(QueryHandler[SearchProductsQuery, list[dict]]):
         self.presentations = presentations
 
     def _handle(self, query: SearchProductsQuery) -> list[dict]:
-        spec = ProductBySearchTerm(query.search_term)
+        spec = ProductBySearchTerm(query.search_term) & ProductByActiveStatus()
         products = self.repo.filter_by_spec(spec, limit=query.limit)
         return self.presentations.describe(
             self.quantities.describe([p.dict() for p in products])

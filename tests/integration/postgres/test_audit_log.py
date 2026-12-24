@@ -1034,9 +1034,37 @@ def test_an_entry_keeps_the_relevant_fields_and_the_sales_branch(world, db_sessi
 
     [entry] = _entries_of_request(db_session, world.request_id or "")
     assert entry.branch_id == world.terminal["branchId"]
-    # Money as the decimal string of its column, numeric(18, 6)
-    assert entry.before == {"status": "CONFIRMED", "total": "11.500000"}
+    # Money as a decimal string, without the padding of its column
+    assert entry.before == {"status": "CONFIRMED", "total": "11.5"}
     assert entry.after == {"status": "CANCELLED", "reason": "Error de cobro"}
+
+
+def test_a_price_change_keeps_both_prices_as_the_same_kind_of_text(world, db_session):
+    """QA FQA-H-44: the old one was "10.000000" and the new one the number 12.1"""
+    product = _product(world, stock=0)
+    path = f"/api/admin/products/{product['id']}"
+
+    world.send(world.admin, "PUT", path, _product_body(product, salePrice="12.10"))
+
+    [entry] = _entries_of_request(db_session, world.request_id or "")
+    assert entry.action == "product.price_changed"
+    assert (entry.before, entry.after) == ({"sale_price": "10"}, {"sale_price": "12.1"})
+
+
+def test_a_price_sent_again_is_not_a_change(world, db_session):
+    """QA FQA-H-44: 12.10 came as a float, which isn't equal to its Decimal"""
+    product = _product(world, stock=0)
+    path = f"/api/admin/products/{product['id']}"
+    body = _product_body(product, salePrice="12.10", purchasePrice="6.30")
+    world.admin.api.put(path, body)
+
+    world.send(world.admin, "PUT", path, body)
+    assert _entries_of_request(db_session, world.request_id or "") == []
+
+    # Only what changed is listed
+    world.send(world.admin, "PUT", path, {**body, "taxCode": "VAT_0"})
+    [entry] = _entries_of_request(db_session, world.request_id or "")
+    assert set(entry.after or {}) == {"tax_code"}
 
 
 def test_a_user_entry_has_no_password_nor_email(world, db_session):

@@ -89,7 +89,7 @@ class POSProductRouter:
         meta: Meta = Depends(get_meta),
     ) -> ListResponse[ProductResponse]:
         """List all active products available for POS sale."""
-        result = handler.handle(GetAllProductsQuery())
+        result = handler.handle(GetAllProductsQuery(is_active=True))
         return ListResponse(
             data=[ProductResponse.model_validate(p) for p in result["items"]], meta=meta
         )
@@ -101,7 +101,8 @@ class POSProductRouter:
         limit: int = Query(20, ge=1, le=100),
         meta: Meta = Depends(get_meta),
     ) -> ListResponse[ProductResponse]:
-        """Search products by SKU, barcode, or name fragment. Returns up to `limit` matches."""
+        """Search active products by SKU, barcode, or name fragment. Returns up to
+        `limit` matches."""
         result = handler.handle(SearchProductsQuery(search_term=term, limit=limit))
         return ListResponse(
             data=[ProductResponse.model_validate(p) for p in result], meta=meta

@@ -18,6 +18,7 @@ cualquier otro caso responde el código genérico de su estado.
 | 400 | `OVERRIDE_REASON_REQUIRED` | Un precio distinto al de las listas sin motivo |
 | 400 | `PRODUCT_WITHOUT_PRICE` | El producto no tiene precio en ninguna lista |
 | 400 | `PRESENTATION_INACTIVE` | La presentación está desactivada |
+| 400 | `PRODUCT_INACTIVE` | El producto está desactivado y no se vende; `field`, `productId` y `productName` dicen cuál |
 | 400 | `EMISSION_POINT_OUTSIDE_BRANCH`, `LOCATION_OUTSIDE_BRANCH` | El punto de emisión o la ubicación son de otra sucursal |
 | 400 | `INVOICE_IN_PROGRESS`, `CREDIT_NOTE_REQUIRED`, `INVALID_SALE_STATUS` | La venta no se puede anular en su estado |
 | 400 | `CONSTRUCTION_MATERIAL_TAX_MISMATCH` | Un material de construcción debe llevar IVA 5 % |

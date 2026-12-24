@@ -211,3 +211,6 @@ class ProductQueryParams(QueryParams):
         description="Text to look for in the name or SKU (case-insensitive), or the "
         "exact barcode of an active presentation",
     )
+    is_active: bool | None = Field(
+        None, description="Only active products (true) or inactive ones (false)"
+    )

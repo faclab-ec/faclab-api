@@ -12,6 +12,7 @@ from wireup import injectable
 
 from src.audit.infra.models import AuditLogModel
 from src.shared.app.audit import AuditAction, AuditTrail
+from src.shared.domain.quantity import format_quantity
 from src.shared.domain.tenant import require_tenant
 from src.shared.infra.logging import is_sensitive_key
 
@@ -76,7 +77,8 @@ def _without_secrets(value: Any) -> Any:
 
 def _json_default(value: Any) -> Any:
     if isinstance(value, Decimal):
-        return str(value)
+        # Without the column's padding, so 12.500000 and 12.5 read the same
+        return format_quantity(value)
     if isinstance(value, date):  # datetime included
         return value.isoformat()
     if isinstance(value, Enum):

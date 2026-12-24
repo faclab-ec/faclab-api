@@ -64,13 +64,13 @@ def price_in_list(
     if presentation_id is not None:
         item = _best(items, presentation_id, quantity)
         if item is not None:
-            return Decimal(str(item.price)), item
+            return item.price, item
     if base_presentation_id is None or presentation_id == base_presentation_id:
         return None
     item = _best(items, base_presentation_id, quantity * factor)
     if item is None:
         return None
-    return (Decimal(str(item.price)) * factor).quantize(PRICE_SCALE), item
+    return (item.price * factor).quantize(PRICE_SCALE), item
 
 
 def resolve_price(

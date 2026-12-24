@@ -77,6 +77,21 @@ class PresentationInactiveError(DomainError):
         super().__init__(f"Presentation {presentation_id} is inactive")
 
 
+class ProductInactiveError(DomainError):
+    """An inactive product isn't sold, quoted nor ordered (QA FQA-H-45). It names
+    the product: a sale has several lines. `field`, its place in the body."""
+
+    error_code = "PRODUCT_INACTIVE"
+
+    def __init__(self, product_id: int | None, name: str, field: str | None = None):
+        extra = {"product_id": product_id, "product_name": name}
+        if field is not None:
+            extra["field"] = field
+        super().__init__(
+            f"Product {name} is inactive", f"product_id={product_id}", extra
+        )
+
+
 class UnitOfMeasureRequiredError(ValidationError):
     """Todo producto tiene su unidad base, en la que se lleva el stock (S5.2)"""
 

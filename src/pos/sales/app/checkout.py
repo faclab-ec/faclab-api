@@ -152,7 +152,7 @@ class SaleCheckout:
                     f"Product with id {item_data['product_id']} not found"
                 )
             # The presentation it is sold in, the base unit by default (S5.2)
-            presentation = self.presentations.resolve(
+            presentation = self.presentations.for_new_line(
                 product, item_data.get("presentation_id")
             )
             quantity = Decimal(str(item_data["quantity"]))

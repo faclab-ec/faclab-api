@@ -232,7 +232,7 @@ def test_another_price_needs_a_reason_and_is_audited(
     [entry] = admin_api.get(
         "/api/admin/audit-log", params={"action": "sale.price_overridden"}
     )
-    assert entry["before"] == {"unit_price": "8.900000"}
+    assert entry["before"] == {"unit_price": "8.9"}
     assert entry["after"]["reason"] == "Saco roto"
 
 

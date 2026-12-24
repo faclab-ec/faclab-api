@@ -332,7 +332,6 @@ class ProductRouter:
         """Adds a presentation (box of 100, roll of 50 m): its factor in base units,
         greater than zero, and optionally its own barcode, price and cost."""
         result = handler.handle(
-            # dict() keeps the Decimals that model_dump() turns into floats
             CreateProductPresentationCommand(product_id=id, **dict(presentation))
         )
         return DataResponse(

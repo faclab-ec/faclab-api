@@ -140,7 +140,8 @@ def test_values_are_stored_as_json(session, in_tenant):
     )
 
     assert _entries(session)[0].after == {
-        "sale_price": "12.500000",
+        # Without the column's padding (QA FQA-H-44)
+        "sale_price": "12.5",
         "role": 5,
         "day": "2026-10-28",
         "at": "2026-10-28T09:30:00",

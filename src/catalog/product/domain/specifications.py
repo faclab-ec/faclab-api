@@ -14,6 +14,22 @@ class ProductInCategory(Specification):
         return [ProductModel.category_id == self.category_id]
 
 
+class ProductByActiveStatus(Specification):
+    """Los activos (o los inactivos): el punto de venta solo ofrece activos (QA
+    FQA-H-45)"""
+
+    def __init__(self, is_active: bool = True):
+        self.is_active = is_active
+
+    def is_satisfied_by(self, candidate) -> bool:
+        return candidate.is_active == self.is_active
+
+    def to_query_criteria(self):
+        from src.catalog.product.infra.models import ProductModel
+
+        return [ProductModel.is_active.is_(self.is_active)]
+
+
 class ProductByName(Specification):
     def __init__(self, name_pattern: str):
         self.name_pattern = name_pattern

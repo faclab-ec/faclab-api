@@ -23,12 +23,14 @@ from src.catalog.product.domain.exceptions import (
     BasePresentationFixedError,
     InvalidPresentationFactorError,
     PresentationInactiveError,
+    ProductInactiveError,
 )
 from src.catalog.uom.domain.entities import UnitOfMeasure
 from src.shared.app.audit import AuditAction
 from src.shared.domain.exceptions import NotFoundError, ValidationError
 from src.shared.domain.quantity import QuantityPrecisionError, presentation_decimals
 from tests.audit import FakeAuditTrail
+from tests.presentations import FakeProductPresentations
 
 UNIT = UnitOfMeasure(id=1, name="Unidad", symbol="und", decimals=0)
 METER = UnitOfMeasure(id=2, name="Metro", symbol="m", decimals=2)
@@ -468,8 +470,13 @@ def test_a_deleted_presentation_is_audited():
     assert audit.actions == [AuditAction.PRODUCT_PRESENTATION_DELETED]
 
 
-def test_a_product_built_from_a_request_may_carry_float_prices():
-    # model_dump() of a DecimalNumber gives a float
-    no_price = replace(BOX, sale_price=None)
+def test_an_inactive_product_enters_no_new_line_but_still_has_its_prices():
+    """QA FQA-H-45: a cart or a quote that has it still reads its price"""
+    presentations = FakeProductPresentations([BOX])
+    screw = Product(id=10, name="Tornillo", sku="TOR-1", is_active=False)
 
-    assert no_price.effective_sale_price(0.05) == Decimal("5.000000")
+    with pytest.raises(ProductInactiveError) as error:
+        presentations.for_new_line(screw, BOX.id)
+
+    assert error.value.extra == {"product_id": 10, "product_name": "Tornillo"}
+    assert presentations.resolve(screw, BOX.id) == BOX
