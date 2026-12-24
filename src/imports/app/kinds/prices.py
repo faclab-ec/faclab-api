@@ -8,7 +8,7 @@ from wireup import injectable
 
 from src.imports.app.columns import Column, money, quantity, text
 from src.imports.app.kinds.base import NOT_ALLOWED, NOT_FOUND, KindImporter, RowPlan
-from src.imports.app.lookups import ImportLookups, PresentationRef, key
+from src.imports.app.lookups import ImportLookups, PresentationRef, key, sku_key
 from src.imports.domain.entities import ImportJob, ImportKind, ImportMode
 from src.pricing.app.commands.items import (
     CreatePriceListItemCommand,
@@ -99,7 +99,7 @@ class PriceImporter(KindImporter):
                     NOT_FOUND,
                     f"No existe la lista de precios {plan.get(PRICE_LIST)}",
                 )
-            product = products.get(plan.get(SKU))
+            product = products.get(sku_key(plan.get(SKU)))
             if product is None:
                 plan.error(
                     SKU, NOT_FOUND, f"No existe un producto con SKU {plan.get(SKU)}"

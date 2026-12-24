@@ -21,6 +21,11 @@ class Category(Entity):
     description: str | None
     id: int | None = None
 
+    def __post_init__(self) -> None:
+        # The name is unique in the company whatever its case and the spaces
+        # around it (QA FQA-H-34): it is kept without them
+        self.name = self.name.strip()
+
 
 @dataclass
 class Product(Entity):
@@ -43,6 +48,11 @@ class Product(Entity):
     lead_time_days: int | None = None
     construction_material_code: ConstructionMaterialCode | None = None
     created_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        # The SKU is unique in the company whatever its case (QA FQA-H-42); it
+        # is kept as written, without spaces around it
+        self.sku = self.sku.strip()
 
     def ensure_material_tax(self) -> None:
         """A material of the SRI's list carries its rate. Not on every load: a row

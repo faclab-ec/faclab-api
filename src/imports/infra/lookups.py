@@ -31,6 +31,7 @@ from src.imports.app.lookups import (
     UnitRef,
     WarehouseRef,
     key,
+    sku_key,
 )
 from src.inventory.location.infra.models import LocationModel
 from src.inventory.stock.infra.models import StockModel
@@ -109,9 +110,10 @@ class SqlAlchemyImportLookups(ImportLookups):
         return found
 
     def products(self, skus: Iterable[str]) -> dict[str, Product]:
+        wanted = {sku_key(sku) for sku in skus if sku is not None}
         return {
-            model.sku: self.product_mapper.to_entity(model)
-            for model in self._in(ProductModel, ProductModel.sku, skus)
+            sku_key(model.sku): self.product_mapper.to_entity(model)
+            for model in self._in(ProductModel, func.lower(ProductModel.sku), wanted)
         }
 
     def presentations(

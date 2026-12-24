@@ -64,7 +64,10 @@ restablece con la CLI (sección 5).
 1. **Empresas → Nueva empresa**: RUC (13 dígitos), razón social, el usuario y correo del administrador,
    y opcionalmente la dirección de la matriz, el plan y los días de prueba.
 2. La plataforma crea la empresa, a su administrador, la sucursal matriz `001` con su punto de emisión
-   `001`, la bodega `BOD-001`, la ubicación `GENERAL`, la caja `CAJA-01` y la suscripción.
+   `001`, la bodega `BOD-001`, la ubicación `GENERAL`, la caja `CAJA-01`, la lista de precios general,
+   las unidades de medida más usadas en ferretería (`und`, `par`, `jgo`, `m`, `m2`, `m3`, `kg`, `lb`,
+   `L`, `gal`, cada una con sus decimales) y la suscripción. La importación de productos ya puede usar
+   esas unidades; las que falten se crean en **Catálogo → Unidades de medida**.
 3. La **contraseña temporal** del administrador se muestra una sola vez: entrégala por un canal seguro.
    Debe cambiarla al ingresar. Si el usuario ya existía, ingresa con la contraseña de siempre.
 4. Como administrador, en su primer ingreso configura la **verificación en dos pasos** (S9.5): una app

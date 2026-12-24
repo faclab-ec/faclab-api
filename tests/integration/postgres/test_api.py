@@ -157,6 +157,90 @@ def test_duplicate_unique_values_return_409(api, path, payload, code):
     assert error["code"] == code
 
 
+def test_category_names_and_skus_are_unique_whatever_their_case(api):
+    """QA FQA-H-34, FQA-H-42"""
+    api.post("/api/admin/categories", {"name": "Herramientas"})
+    product = make_product(api, "MART-16")
+
+    category_error = api.error(
+        "POST", "/api/admin/categories", 409, json={"name": " herramientas "}
+    )
+    sku_error = api.error(
+        "POST",
+        "/api/admin/products",
+        409,
+        json={"name": "Otro", "sku": "mart-16 ", "unitOfMeasureId": unit_id(api)},
+    )
+
+    assert category_error["code"] == "CATEGORY_NAME_ALREADY_EXISTS"
+    assert sku_error["code"] == "PRODUCT_SKU_ALREADY_EXISTS"
+    # Kept as written
+    assert api.get(f"/api/admin/products/{product['id']}")["sku"] == "MART-16"
+
+
+def test_a_category_with_products_is_not_deleted(api):
+    """QA FQA-H-35: deleting it emptied the category of its products"""
+    category = api.post("/api/admin/categories", {"name": "Herramientas"})
+    product = make_product(api, categoryId=category["id"])
+
+    error = api.error("DELETE", f"/api/admin/categories/{category['id']}", 409)
+
+    assert error["code"] == "RECORD_IN_USE"
+    assert error["productCount"] == 1
+    assert (
+        api.get(f"/api/admin/products/{product['id']}")["categoryId"]
+        == (category["id"])
+    )
+
+
+def test_a_unit_in_use_is_a_domain_error_not_a_failure(api, json_logs):
+    """QA FQA-H-39: the repository translates the database's refusal, so the
+    handler logs a rejection and no ERROR"""
+    unit = unit_id(api, "kg", "Kilogramo", 3)
+    make_product(api, unitOfMeasureId=unit)
+
+    error = api.error("DELETE", f"/api/admin/units-of-measure/{unit}", 409)
+
+    assert error["code"] == "RECORD_IN_USE"
+    [rejected] = json_logs.event("command_rejected")
+    assert rejected["error_code"] == "RECORD_IN_USE"
+    assert rejected["level"] == "warning"
+    assert json_logs.event("command_failed") == []
+
+
+def test_categories_and_units_are_searched_on_the_server(api, client, admin):
+    """QA FQA-H-37: the product form's selects look beyond the first 100"""
+    for name in ("Pinturas", "Herramientas eléctricas", "Herramientas manuales"):
+        api.post("/api/admin/categories", {"name": name})
+    unit_id(api, "kg", "Kilogramo", 3)
+    unit_id(api, "gal", "Galón", 2)
+
+    categories = api.get("/api/admin/categories", params={"search": "HERRAM"})
+    units = api.get("/api/admin/units-of-measure", params={"search": "KG"})
+    escaped = api.get("/api/admin/categories", params={"search": "%"})
+
+    assert [c["name"] for c in categories] == [
+        "Herramientas eléctricas",
+        "Herramientas manuales",
+    ]
+    assert [u["symbol"] for u in units] == ["kg"]
+    assert escaped == []
+
+
+def test_the_list_of_products_names_their_category(api):
+    """QA FQA-H-37: the column doesn't depend on the first 100 categories"""
+    category = api.post("/api/admin/categories", {"name": "Herramientas"})
+    make_product(api, "SKU-1", categoryId=category["id"])
+    make_product(api, "SKU-2")
+
+    products = api.get("/api/admin/products")
+
+    assert {p["sku"]: p["categoryName"] for p in products} == {
+        "SKU-1": "Herramientas",
+        "SKU-2": None,
+    }
+
+
 def test_location_codes_are_unique_per_warehouse(api):
     main = make_warehouse(api, "MAIN")
     other = make_warehouse(api, "OTHER")

@@ -344,6 +344,20 @@ def test_provisioning_leaves_the_tenant_ready_to_operate(
             )
         ).one()
     assert tuple(rows) == (1, 1, 1, 1, 1)
+    # QA FQA-H-33: a product needs a unit, and the import requires it to exist
+    units = api.get("/api/admin/units-of-measure", params={"limit": 100})
+    assert {(u["symbol"], u["decimals"]) for u in units} == {
+        ("und", 0),
+        ("par", 0),
+        ("jgo", 0),
+        ("m", 2),
+        ("m2", 2),
+        ("m3", 2),
+        ("kg", 3),
+        ("lb", 2),
+        ("L", 2),
+        ("gal", 2),
+    }
 
 
 def test_provisioning_twice_leaves_one_tenant_one_admin(client, monkeypatch, pg_engine):

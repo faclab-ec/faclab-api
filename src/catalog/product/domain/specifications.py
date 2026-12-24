@@ -27,17 +27,38 @@ class ProductByName(Specification):
         return [ProductModel.name.ilike(f"%{self.name_pattern}%")]
 
 
-class ProductBySku(Specification):
-    def __init__(self, sku: str):
-        self.sku = sku
+class CategoryBySearchTerm(Specification):
+    """Categorías cuyo nombre contiene el término, sin mayúsculas (el selector del
+    producto busca en el servidor, QA FQA-H-37)"""
+
+    def __init__(self, term: str):
+        self.term = term
 
     def is_satisfied_by(self, candidate) -> bool:
-        return candidate.sku == self.sku
+        return self.term.lower() in candidate.name.lower()
 
     def to_query_criteria(self):
+        from src.catalog.product.infra.models import CategoryModel
+
+        return [CategoryModel.name.ilike(contains_pattern(self.term), escape="\\")]
+
+
+class ProductBySku(Specification):
+    """The product with this SKU whatever its case, as the unique index compares
+    it (QA FQA-H-42)"""
+
+    def __init__(self, sku: str):
+        self.sku = sku.strip().lower()
+
+    def is_satisfied_by(self, candidate) -> bool:
+        return candidate.sku.strip().lower() == self.sku
+
+    def to_query_criteria(self):
+        from sqlalchemy import func
+
         from src.catalog.product.infra.models import ProductModel
 
-        return [ProductModel.sku == self.sku]
+        return [func.lower(ProductModel.sku) == self.sku]
 
 
 class ProductBySearchTerm(Specification):

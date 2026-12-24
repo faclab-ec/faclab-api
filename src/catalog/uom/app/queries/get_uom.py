@@ -3,13 +3,20 @@ from dataclasses import dataclass
 from wireup import injectable
 
 from src.catalog.uom.app.repositories import UnitOfMeasureRepository
+from src.catalog.uom.domain.specifications import (
+    UnitOfMeasureBySearchTerm,
+    UnitOfMeasureIsActive,
+)
 from src.shared.app.queries import Query, QueryHandler
 from src.shared.domain.exceptions import NotFoundError
+from src.shared.domain.specifications import Specification, all_of
 
 
 @dataclass
 class GetAllUnitsOfMeasureQuery(Query):
     is_active: bool | None = None
+    # In the name or the symbol (QA FQA-H-37)
+    search: str | None = None
     limit: int | None = None
     offset: int | None = None
 
@@ -20,20 +27,14 @@ class GetAllUnitsOfMeasureQueryHandler(QueryHandler[GetAllUnitsOfMeasureQuery, d
         self.repo = repo
 
     def _handle(self, query: GetAllUnitsOfMeasureQuery) -> dict:
-        filter_kwargs = {}
+        specs: list[Specification] = []
         if query.is_active is not None:
-            filter_kwargs["is_active"] = query.is_active
-
-        uoms = self.repo.filter_by(
-            limit=query.limit, offset=query.offset, **filter_kwargs
+            specs.append(UnitOfMeasureIsActive(query.is_active))
+        if query.search:
+            specs.append(UnitOfMeasureBySearchTerm(query.search))
+        return self.repo.paginate_by_spec(
+            all_of(specs), limit=query.limit, offset=query.offset
         )
-        total = self.repo.count_by(**filter_kwargs)
-        return {
-            "total": total,
-            "limit": query.limit,
-            "offset": query.offset,
-            "items": [u.dict() for u in uoms],
-        }
 
 
 @dataclass

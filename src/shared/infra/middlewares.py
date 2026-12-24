@@ -21,6 +21,11 @@ from src.shared.domain.exceptions import (
     DomainError,
     InvalidValueError,
 )
+from src.shared.infra.database_errors import (
+    IntegrityViolation,
+    database_error_fields,
+    integrity_violation,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -89,9 +94,6 @@ LAYER_TO_STATUS = {
     ApplicationError: 400,
 }
 
-_UNIQUE_VIOLATION = "23505"
-_FOREIGN_KEY_VIOLATION = "23503"
-
 
 def _resolve_status(exc: BaseError) -> int:
     status = ERROR_CODE_TO_STATUS.get(exc.error_code)
@@ -110,28 +112,15 @@ def _build_meta(request_id: str) -> dict:
     }
 
 
-def _database_error_fields(exc: IntegrityError) -> dict[str, str]:
-    """What a log may say about a database error: its type, SQLSTATE and the
-    name of the constraint, never the driver's message (it quotes values)."""
-    fields = {"error_type": type(exc.orig).__name__}
-    pgcode = getattr(exc.orig, "pgcode", None)
-    if pgcode:
-        fields["pgcode"] = pgcode
-    constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-    if constraint:
-        fields["constraint"] = constraint
-    return fields
-
-
 def _integrity_error(exc: IntegrityError) -> tuple[int, str, str]:
     """Status, code and message for a database integrity error that no
-    repository translated into a domain error."""
-    pgcode = getattr(exc.orig, "pgcode", None)
-    text = str(exc.orig)
-    if pgcode == _UNIQUE_VIOLATION or "violates unique constraint" in text:
+    repository translated into a domain error (one raised at commit, or by a
+    query written by hand)."""
+    violation = integrity_violation(exc)
+    if violation is IntegrityViolation.UNIQUE:
         return 409, "ALREADY_EXISTS", "A record with these values already exists"
-    if pgcode == _FOREIGN_KEY_VIOLATION or "violates foreign key constraint" in text:
-        if text.startswith("insert or update"):
+    if violation is IntegrityViolation.FOREIGN_KEY:
+        if str(exc.orig).startswith("insert or update"):
             return 422, "REFERENCE_NOT_FOUND", "A referenced record does not exist"
         return (
             409,
@@ -301,7 +290,7 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
         except IntegrityError as exc:
             # Never the driver's text: a unique violation quotes the row's
             # key (`Key (tenant_id, tax_id)=(…)`), a cédula or an email
-            logger.warning("integrity_error", **_database_error_fields(exc))
+            logger.warning("integrity_error", **database_error_fields(exc))
             status, code, message = _integrity_error(exc)
             body = build_error_response(
                 error_code=public_error_code(request, code, status),

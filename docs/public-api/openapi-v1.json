@@ -185,8 +185,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Exact SKU, whatever its case",
               "title": "Sku"
-            }
+            },
+            "description": "Exact SKU, whatever its case"
           },
           {
             "name": "barcode",

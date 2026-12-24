@@ -4,7 +4,7 @@ from wireup import injectable
 
 from src.catalog.product.app.presentations import ProductPresentations
 from src.catalog.product.app.quantities import ProductQuantities
-from src.catalog.product.app.repositories import ProductRepository
+from src.catalog.product.app.repositories import CategoryRepository, ProductRepository
 from src.catalog.product.domain.specifications import (
     ProductBySearchTerm,
     ProductInCategory,
@@ -24,15 +24,21 @@ class GetAllProductsQuery(Query):
 
 @injectable(lifetime="scoped")
 class GetAllProductsQueryHandler(QueryHandler[GetAllProductsQuery, dict]):
+    """The page's products with their unit, presentations and the name of their
+    category, read for that page alone (QA FQA-H-37: the list doesn't depend on
+    the first categories)"""
+
     def __init__(
         self,
         repo: ProductRepository,
         quantities: ProductQuantities,
         presentations: ProductPresentations,
+        categories: CategoryRepository,
     ):
         self.repo = repo
         self.quantities = quantities
         self.presentations = presentations
+        self.categories = categories
 
     def _handle(self, query: GetAllProductsQuery) -> dict:
         specs: list[Specification] = []
@@ -43,11 +49,19 @@ class GetAllProductsQueryHandler(QueryHandler[GetAllProductsQuery, dict]):
         page = self.repo.paginate_by_spec(
             all_of(specs), limit=query.limit, offset=query.offset
         )
+        names = {
+            category.id: category.name
+            for category in self.categories.get_by_ids(
+                p["category_id"] for p in page["items"] if p["category_id"]
+            )
+        }
+        items = self.presentations.describe(self.quantities.describe(page["items"]))
         return {
             **page,
-            "items": self.presentations.describe(
-                self.quantities.describe(page["items"])
-            ),
+            "items": [
+                {**item, "category_name": names.get(item["category_id"])}
+                for item in items
+            ],
         }
 
 

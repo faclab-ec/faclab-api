@@ -18,7 +18,7 @@ from src.imports.app.kinds.base import (
     KindImporter,
     RowPlan,
 )
-from src.imports.app.lookups import ImportLookups, key
+from src.imports.app.lookups import ImportLookups, key, sku_key
 from src.imports.domain.entities import ImportJob, ImportKind, ImportMode
 
 SKU = Column(
@@ -92,7 +92,10 @@ class PresentationImporter(KindImporter):
 
     def _plan(self, plans: list[RowPlan], mode: ImportMode) -> None:
         self.unique_in_file(
-            plans, lambda p: (p.get(SKU), key(p.get(NAME))), NAME, "La presentación"
+            plans,
+            lambda p: (sku_key(p.get(SKU)), key(p.get(NAME))),
+            NAME,
+            "La presentación",
         )
         self.unique_in_file(plans, lambda p: p.get(BARCODE), BARCODE, "El código")
         plans = [plan for plan in plans if plan.ok]
@@ -106,7 +109,7 @@ class PresentationImporter(KindImporter):
         )
 
         for plan in plans:
-            product = products.get(plan.get(SKU))
+            product = products.get(sku_key(plan.get(SKU)))
             if product is None:
                 plan.error(
                     SKU, NOT_FOUND, f"No existe un producto con SKU {plan.get(SKU)}"

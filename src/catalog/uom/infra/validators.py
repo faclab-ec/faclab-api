@@ -35,3 +35,9 @@ class UnitOfMeasureResponse(BaseModel):
 # Query Params
 class UnitOfMeasureQueryParams(QueryParams):
     is_active: bool | None = Field(None, description="Filter by active status")
+    search: str | None = Field(
+        None,
+        min_length=1,
+        max_length=100,
+        description="Text to look for in the name or the symbol (case-insensitive)",
+    )

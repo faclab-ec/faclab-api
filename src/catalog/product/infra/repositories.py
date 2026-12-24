@@ -12,6 +12,7 @@ from src.catalog.product.app.repositories import (
 )
 from src.catalog.product.domain.entities import Category, Product, ProductPresentation
 from src.catalog.product.domain.exceptions import (
+    CategoryNameAlreadyExistsError,
     ProductBarcodeAlreadyExistsError,
     ProductPresentationNameAlreadyExistsError,
     ProductSkuAlreadyExistsError,
@@ -33,6 +34,7 @@ from src.shared.infra.tenant import tenant_criteria
 @injectable(lifetime="scoped", as_type=CategoryRepository)
 class SqlAlchemyCategoryRepository(SqlAlchemyRepository[Category], CategoryRepository):
     __model__ = CategoryModel
+    __unique_errors__ = {"uq_categories_tenant_name": CategoryNameAlreadyExistsError}
 
     def __init__(self, session: Session, mapper: CategoryMapper):
         super().__init__(session, mapper)

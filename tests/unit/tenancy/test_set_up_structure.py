@@ -2,6 +2,7 @@
 
 from unittest.mock import Mock
 
+from src.catalog.uom.domain.entities import UnitOfMeasure
 from src.tenancy.app.commands.set_up_structure import (
     SetUpTenantStructureCommand,
     SetUpTenantStructureCommandHandler,
@@ -21,16 +22,21 @@ def _repo(start_id: int) -> Mock:
     return repo
 
 
-def _handler(existing_branches: int = 0, default_list: bool = True):
-    repos = [_repo(start_id) for start_id in (1, 2, 3, 4, 5, 6)]
+def _handler(
+    existing_branches: int = 0,
+    default_list: bool = True,
+    units: list[UnitOfMeasure] | None = None,
+):
+    repos = [_repo(start_id) for start_id in (1, 2, 3, 4, 5, 6, 7)]
     repos[0].count_by.return_value = existing_branches
     if not default_list:
         repos[5].default.return_value = None
+    repos[6].get_all.return_value = units or []
     return SetUpTenantStructureCommandHandler(*repos), repos
 
 
 def test_a_new_tenant_gets_its_main_branch_emission_point_warehouse_and_terminal():
-    handler, (branches, points, warehouses, locations, terminals, lists) = _handler(
+    handler, (branches, points, warehouses, locations, terminals, lists, _) = _handler(
         default_list=False
     )
 
@@ -72,5 +78,46 @@ def test_a_tenant_without_its_general_price_list_gets_it():
     assert result == {"structure_created": False}
     [general] = repos[5].create.call_args.args
     assert general.is_default
-    for repo in repos[:5]:
+    for repo in repos[:5] + repos[6:]:
         repo.create.assert_not_called()
+
+
+def test_a_new_tenant_gets_the_units_hardware_stores_use():
+    """QA FQA-H-33: products need a unit, and the import requires it to exist"""
+    handler, repos = _handler()
+
+    handler.handle(SetUpTenantStructureCommand())
+
+    created = [call.args[0] for call in repos[6].create.call_args_list]
+    assert [(u.symbol, u.decimals) for u in created] == [
+        ("und", 0),
+        ("par", 0),
+        ("jgo", 0),
+        ("m", 2),
+        ("m2", 2),
+        ("m3", 2),
+        ("kg", 3),
+        ("lb", 2),
+        ("L", 2),
+        ("gal", 2),
+    ]
+    assert created[8].name == "Litro"
+
+
+def test_only_the_missing_units_are_created_whatever_the_case_of_their_symbol():
+    handler, repos = _handler(
+        units=[UnitOfMeasure(name="Litro", symbol="l", decimals=3)]
+    )
+
+    handler.handle(SetUpTenantStructureCommand())
+
+    symbols = [call.args[0].symbol for call in repos[6].create.call_args_list]
+    assert "L" not in symbols and len(symbols) == 9
+
+
+def test_a_tenant_with_branches_keeps_its_units():
+    handler, repos = _handler(existing_branches=1)
+
+    handler.handle(SetUpTenantStructureCommand())
+
+    repos[6].create.assert_not_called()

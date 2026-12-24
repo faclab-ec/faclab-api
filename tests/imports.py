@@ -17,6 +17,7 @@ from src.imports.app.lookups import (
     UnitRef,
     WarehouseRef,
     key,
+    sku_key,
 )
 from src.imports.app.repositories import ImportJobRepository, ImportRowRepository
 from src.imports.domain.entities import (
@@ -59,8 +60,10 @@ class FakeImportLookups(ImportLookups):
 
     def products(self, skus: Iterable[str]) -> dict[str, Product]:
         self.calls += 1
-        wanted = set(skus)
-        return {p.sku: p for p in self.product_list if p.sku in wanted}
+        wanted = {sku_key(sku) for sku in skus}
+        return {
+            sku_key(p.sku): p for p in self.product_list if sku_key(p.sku) in wanted
+        }
 
     def presentations(
         self, product_ids: Iterable[int]
