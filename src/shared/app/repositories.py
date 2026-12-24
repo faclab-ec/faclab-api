@@ -46,6 +46,11 @@ class Repository(Generic[T], ABC):
     def count_by(self, **kwargs) -> int:
         raise NotImplementedError
 
+    def count_by_spec(self, spec: Specification) -> int:
+        """How many records satisfy the specification (`SqlAlchemyRepository`
+        implements it; in-memory fakes only when a test needs it)"""
+        raise NotImplementedError
+
     @abstractmethod
     def filter_by_spec(
         self,

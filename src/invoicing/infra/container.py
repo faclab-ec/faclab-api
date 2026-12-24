@@ -11,6 +11,7 @@ from src.invoicing.app.commands.discrepancies import (
     ReviewInvoiceDiscrepancyCommandHandler,
 )
 from src.invoicing.app.queries.discrepancies import ListInvoiceDiscrepanciesQueryHandler
+from src.invoicing.app.scope import InvoicingBranchScope
 from src.invoicing.infra.mappers import CreditNoteMapper, InvoiceDiscrepancyMapper
 from src.invoicing.infra.repositories import (
     SqlAlchemyCreditNoteRepository,
@@ -31,4 +32,5 @@ INJECTABLES = [
     RequestCancelledSaleCreditNoteCommandHandler,
     RequestCreditNoteAgainCommandHandler,
     ApplyCreditNoteResultCommandHandler,
+    InvoicingBranchScope,
 ]

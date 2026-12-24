@@ -301,16 +301,23 @@ responde `409 CREDIT_NOTE_ALREADY_AUTHORIZED`.
 #### Listar discrepancias
 
 ```
-GET /api/admin/invoice-discrepancies?status=open&kind=confirmed_without_result&saleId=12&limit=50&offset=0
+GET /api/admin/invoice-discrepancies?status=open&kind=confirmed_without_result&saleId=12&branchId=2&limit=50&offset=0
 ```
 
 Permiso: `sale:read`. Solo las de la empresa del token, las más antiguas primero.
+
+**Sucursales (QA FQA-H-30).** Como la lista de ventas (2.1): un usuario limitado a algunas sucursales solo ve
+las discrepancias de las ventas de ellas, sin `branchId` las de todas las suyas, y otra sucursal responde
+`403 BRANCH_ACCESS_DENIED`. Marcar revisada, pedir la nota de crédito de una venta anulada o pedirla otra vez
+para una venta de otra sucursal responden `404 NOT_FOUND`. La cifra «Ventas sin factura autorizada» del
+Inicio (`GET /api/admin/dashboard`, `uninvoicedSales`) también cuenta solo las de sus sucursales.
 
 | Query Param | Tipo | Default | Validación |
 |---|---|---|---|
 | status | string | `open` | `open`, `reviewed`, `resolved` |
 | kind | string | null | `confirmed_without_result`, `authorized_on_cancelled` |
 | saleId | int | null | >= 1 |
+| branchId | int | null | >= 1, una sucursal a la que el usuario entra |
 | limit | int | 50 | 1–500 |
 | offset | int | 0 | >= 0 |
 

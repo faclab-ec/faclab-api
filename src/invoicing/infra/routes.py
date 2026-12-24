@@ -18,6 +18,7 @@ from src.invoicing.app.queries.discrepancies import (
     ListInvoiceDiscrepanciesQuery,
     ListInvoiceDiscrepanciesQueryHandler,
 )
+from src.invoicing.app.scope import InvoicingBranchScope
 from src.invoicing.infra.validators import (
     CreditNoteResponse,
     InvoiceDiscrepancyQueryParams,
@@ -68,16 +69,21 @@ class InvoiceDiscrepancyRouter:
         self,
         handler: Injected[ListInvoiceDiscrepanciesQueryHandler],
         query_params: InvoiceDiscrepancyQueryParams = Depends(),
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> PaginatedDataResponse[InvoiceDiscrepancyResponse]:
         """
         Sales of the tenant that don't square with faclab-invoicing, oldest first:
         confirmed without an invoice result after the threshold, or with an invoice
         the SRI authorized after the sale was cancelled. The worker's reconciliation
-        opens and resolves them. Only open ones unless `status` says otherwise.
+        opens and resolves them. Only open ones unless `status` says otherwise, and
+        only of the sales of the branches the user may enter, or of `branchId`.
         """
         result = handler.handle(
-            ListInvoiceDiscrepanciesQuery(**query_params.model_dump(exclude_none=True))
+            ListInvoiceDiscrepanciesQuery(
+                **query_params.model_dump(exclude_none=True),
+                branch_ids=user.branch_ids,
+            )
         )
         return PaginatedDataResponse(
             data=[
@@ -94,6 +100,7 @@ class InvoiceDiscrepancyRouter:
     def review(
         self,
         handler: Injected[ReviewInvoiceDiscrepancyCommandHandler],
+        scope: Injected[InvoicingBranchScope],
         discrepancy_id: int,
         request: ReviewInvoiceDiscrepancyRequest,
         user: AuthenticatedUser = Depends(get_current_user),
@@ -102,8 +109,10 @@ class InvoiceDiscrepancyRouter:
         """
         A user takes an open discrepancy: it leaves the open list and stays reviewed
         until its condition goes away. The reviewer comes from the token. Recorded
-        in the audit log. 409 `INVOICE_DISCREPANCY_NOT_OPEN` if it isn't open.
+        in the audit log. 409 `INVOICE_DISCREPANCY_NOT_OPEN` if it isn't open; one
+        of a sale of a branch the user can't enter is `NOT_FOUND`.
         """
+        scope.ensure_discrepancy(discrepancy_id, user.branch_ids)
         result = handler.handle(
             ReviewInvoiceDiscrepancyCommand(
                 discrepancy_id=discrepancy_id,
@@ -119,8 +128,10 @@ class InvoiceDiscrepancyRouter:
     def request_credit_note(
         self,
         handler: Injected[RequestCancelledSaleCreditNoteCommandHandler],
+        scope: Injected[InvoicingBranchScope],
         discrepancy_id: int,
         request: RequestCancelledSaleCreditNoteRequest,
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> DataResponse[CreditNoteResponse]:
         """
@@ -130,8 +141,10 @@ class InvoiceDiscrepancyRouter:
         once the SRI authorizes it. 409 `CREDIT_NOTE_NOT_APPLICABLE` for any other
         discrepancy, `CREDIT_NOTE_ALREADY_REQUESTED` if it has one (ask for it again
         instead) and `FINAL_CONSUMER_CREDIT_NOTE_NOT_ALLOWED` for an invoice to the
-        final consumer, which admits none: it stays for a manual review.
+        final consumer, which admits none: it stays for a manual review. One of a
+        sale of a branch the user can't enter is `NOT_FOUND`.
         """
+        scope.ensure_discrepancy(discrepancy_id, user.branch_ids)
         result = handler.handle(
             RequestCancelledSaleCreditNoteCommand(
                 discrepancy_id=discrepancy_id, reason=request.reason
@@ -157,14 +170,18 @@ class CreditNoteRouter:
     def request_again(
         self,
         handler: Injected[RequestCreditNoteAgainCommandHandler],
+        scope: Injected[InvoicingBranchScope],
         credit_note_id: int,
+        user: AuthenticatedUser = Depends(get_current_user),
         meta: Meta = Depends(get_meta),
     ) -> DataResponse[CreditNoteResponse]:
         """
         After a rejection faclab-invoicing issues another one, with another number; if
         its result never arrived, it publishes it again. Recorded in the audit log.
-        409 `CREDIT_NOTE_ALREADY_AUTHORIZED` once it is authorized.
+        409 `CREDIT_NOTE_ALREADY_AUTHORIZED` once it is authorized; one of a sale of a
+        branch the user can't enter is `NOT_FOUND`.
         """
+        scope.ensure_credit_note(credit_note_id, user.branch_ids)
         result = handler.handle(
             RequestCreditNoteAgainCommand(credit_note_id=credit_note_id)
         )

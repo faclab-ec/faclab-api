@@ -6,6 +6,7 @@ from wireup import injectable
 from src.invoicing.domain.entities import DiscrepancyStatus
 from src.invoicing.infra.mappers import CreditNoteMapper
 from src.invoicing.infra.models import CreditNoteModel, InvoiceDiscrepancyModel
+from src.pos.terminal.app.scope import branch_scope
 from src.sales.infra.models import SaleModel
 from src.shared.app.queries import Query, QueryHandler
 from src.shared.infra.tenant import tenant_criteria
@@ -16,6 +17,9 @@ class ListInvoiceDiscrepanciesQuery(Query):
     status: str | None = DiscrepancyStatus.OPEN.value
     kind: str | None = None
     sale_id: int | None = None
+    branch_id: int | None = None
+    # The user's branches (None: all), QA FQA-H-30
+    branch_ids: frozenset[int] | None = None
     limit: int = 50
     offset: int = 0
 
@@ -25,7 +29,8 @@ class ListInvoiceDiscrepanciesQueryHandler(
     QueryHandler[ListInvoiceDiscrepanciesQuery, dict]
 ):
     """Las discrepancias de la empresa, las más antiguas primero, con lo que la
-    vista necesita de su venta para decidir qué hacer"""
+    vista necesita de su venta para decidir qué hacer. Solo las de las ventas
+    de las sucursales del usuario, o de `branch_id` (QA FQA-H-30)"""
 
     def __init__(self, session: Session, credit_note_mapper: CreditNoteMapper):
         self.session = session
@@ -43,6 +48,9 @@ class ListInvoiceDiscrepanciesQueryHandler(
             q = q.filter(InvoiceDiscrepancyModel.kind == query.kind)
         if query.sale_id is not None:
             q = q.filter(InvoiceDiscrepancyModel.sale_id == query.sale_id)
+        scope = branch_scope(query.branch_id, query.branch_ids)
+        if scope is not None:
+            q = q.filter(SaleModel.branch_id.in_(scope))
 
         total = q.count()
         rows = (

@@ -115,6 +115,9 @@ class InvoiceDiscrepancyQueryParams(QueryParams):
     )
     kind: DiscrepancyKind | None = Field(None, description="Filter by kind")
     sale_id: int | None = Field(None, ge=1, description="Filter by sale ID")
+    branch_id: int | None = Field(
+        None, ge=1, description="Filter by the sale's branch (one the user may enter)"
+    )
 
 
 class ReviewInvoiceDiscrepancyRequest(BaseModel):

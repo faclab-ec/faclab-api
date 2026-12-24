@@ -21,6 +21,7 @@ from src.shared.infra.tenant import tenant_scope
 from tests.integration.postgres.api import (
     Api,
     at_terminal,
+    make_branch,
     make_location,
     make_movement,
     make_product,
@@ -222,3 +223,58 @@ def test_a_reviewed_discrepancy_leaves_the_open_list(
         == listed["id"]
     )
     viewer.error("POST", f"{DISCREPANCIES}/{listed['id']}/review", 403, json={})
+
+
+def test_a_user_limited_to_a_branch_only_sees_its_discrepancies(
+    kafka_on, pos, admin_api, client, auth_headers, pg_engine
+):
+    """QA FQA-H-30: the list, its actions and the dashboard's figure, like the
+    sales of FQA-H-23"""
+    here = _sell(pos)
+    branch = make_branch(admin_api, "002", "Norte")
+    warehouse = make_warehouse(admin_api, "WH-N", branch_id=branch["id"])
+    location = make_location(admin_api, warehouse["id"], "N1")
+    make_movement(admin_api, pos[1], 5, location["id"])
+    terminal = make_terminal(admin_api, location["id"], branch_id=branch["id"])
+    north = Api(
+        client, at_terminal(auth_headers(Role.CASHIER, username="caja-norte"), terminal)
+    )
+    north.post("/api/pos/shifts/open", {"openingBalance": "0"})
+    there = _sell((north, pos[1]))
+    for sale in (here, there):
+        _waiting_for_two_hours(pg_engine, sale["id"])
+    assert reconcile() == {"opened": 2, "resolved": 0}
+    limited = Api(
+        client,
+        auth_headers(Role.MANAGER, username="norte", branch_ids=[branch["id"]]),
+    )
+
+    def listed(user: Api, **params) -> dict[int, int]:
+        return {d["saleId"]: d["id"] for d in user.get(DISCREPANCIES, params=params)}
+
+    everything = listed(admin_api)
+    assert set(everything) == {here["id"], there["id"]}
+    assert set(listed(admin_api, branchId=here["branchId"])) == {here["id"]}
+    assert set(listed(limited)) == {there["id"]}
+    denied = limited.error(
+        "GET", DISCREPANCIES, 403, params={"branchId": here["branchId"]}
+    )
+    assert denied["code"] == "BRANCH_ACCESS_DENIED"
+
+    other = everything[here["id"]]
+    not_reviewed = limited.error(
+        "POST", f"{DISCREPANCIES}/{other}/review", 404, json={}
+    )
+    no_note = limited.error(
+        "POST",
+        f"{DISCREPANCIES}/{other}/credit-note",
+        404,
+        json={"reason": "Anulada por error"},
+    )
+    assert not_reviewed["code"] == no_note["code"] == "NOT_FOUND"
+    reviewed = limited.post(f"{DISCREPANCIES}/{everything[there['id']]}/review", {})
+    assert reviewed["status"] == "reviewed"
+
+    # The dashboard counts the sales still without an authorized invoice
+    assert admin_api.get("/api/admin/dashboard")["uninvoicedSales"] == 2
+    assert limited.get("/api/admin/dashboard")["uninvoicedSales"] == 1

@@ -22,12 +22,15 @@ from src.reports.inventory.app.queries.warehouse_summary import (
 )
 from src.sales.app.repositories import SaleRepository
 from src.sales.domain.entities import SaleStatus
+from src.sales.domain.specifications import SalesByStatus, SalesInBranches
 from src.shared.app.queries import Query, QueryHandler
 
 
 @dataclass
 class GetDashboardQuery(Query):
     expiring_days: int = 30
+    # The user's branches (None: all): the sales it counts (QA FQA-H-30)
+    branch_ids: frozenset[int] | None = None
 
 
 @injectable(lifetime="scoped")
@@ -78,5 +81,13 @@ class GetDashboardQueryHandler(QueryHandler[GetDashboardQuery, dict]):
             },
             # CONFIRMED: el SRI aún no autoriza su factura (pendiente, con error
             # o nunca llegó a faclab-invoicing)
-            "uninvoiced_sales": self.sale_repo.count_by(status=SaleStatus.CONFIRMED),
+            "uninvoiced_sales": self._uninvoiced_sales(query.branch_ids),
         }
+
+    def _uninvoiced_sales(self, branch_ids: frozenset[int] | None) -> int:
+        """Those of the user's branches, as the list of sales shows them"""
+        if branch_ids is None:
+            return self.sale_repo.count_by(status=SaleStatus.CONFIRMED)
+        return self.sale_repo.count_by_spec(
+            SalesByStatus(SaleStatus.CONFIRMED) & SalesInBranches(branch_ids)
+        )
