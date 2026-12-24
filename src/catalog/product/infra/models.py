@@ -29,23 +29,41 @@ class CategoryModel(TenantScoped, Base):
     __table_args__ = (
         # Target of the composite foreign key from products
         UniqueConstraint("tenant_id", "id", name="uq_categories_tenant_id_id"),
+        # One name per company whatever its case (QA FQA-H-34), as the imports
+        # compare it; `Category` keeps it without the spaces around it
+        Index(
+            "uq_categories_tenant_name",
+            "tenant_id",
+            func.lower(text("name")),
+            unique=True,
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str | None] = mapped_column(String(128))
 
-    # Only category_id: deleting a category leaves its products without one,
-    # and the ORM must not null the products' tenant_id of the composite key
+    # A category with products isn't deleted (QA FQA-H-35): the command refuses
+    # it and the foreign key backs it up, so the ORM leaves the products alone
+    # instead of nulling their category (and the tenant_id of the composite key)
     products: Mapped[list["ProductModel"]] = relationship(
-        back_populates="category", foreign_keys="ProductModel.category_id"
+        back_populates="category",
+        foreign_keys="ProductModel.category_id",
+        passive_deletes="all",
     )
 
 
 class ProductModel(TenantScoped, Base):
     __tablename__ = "products"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "sku", name="uq_products_tenant_sku"),
+        # One SKU per company whatever its case (QA FQA-H-42); it is kept as
+        # written
+        Index(
+            "uq_products_tenant_sku",
+            "tenant_id",
+            func.lower(text("sku")),
+            unique=True,
+        ),
         # Target of the composite foreign keys from items, stock and movements
         UniqueConstraint("tenant_id", "id", name="uq_products_tenant_id_id"),
         # Composite: the category and the unit are of the product's tenant

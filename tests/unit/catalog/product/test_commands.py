@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, Mock
 
+import pytest
+
 from src.catalog.product.app.commands import (
     CreateCategoryCommand,
     CreateCategoryCommandHandler,
@@ -18,6 +20,7 @@ from src.catalog.product.app.commands import (
 )
 from src.catalog.product.domain.entities import Category, Product
 from src.catalog.product.domain.events import CategoryCreated, ProductCreated
+from src.catalog.product.domain.exceptions import CategoryInUseError
 from tests.audit import FakeAuditTrail
 from tests.presentations import FakeProductPresentations
 from tests.quantities import FakeProductQuantities
@@ -180,11 +183,39 @@ def test_update_category_command_handler():
 def test_delete_category_command_handler():
     """Test DeleteCategoryCommandHandler deletes a category and publishes event."""
     mock_repo = Mock()
+    products = Mock()
+    products.count_by.return_value = 0
 
-    handler = DeleteCategoryCommandHandler(mock_repo, MagicMock())
+    handler = DeleteCategoryCommandHandler(mock_repo, products, MagicMock())
     command = DeleteCategoryCommand(category_id=1)
 
     result = handler.handle(command)
 
     assert result is None
+    products.count_by.assert_called_once_with(category_id=1)
     mock_repo.delete.assert_called_once_with(1)
+
+
+def test_a_category_with_products_is_not_deleted():
+    """QA FQA-H-35: its products would lose it without notice"""
+    mock_repo = Mock()
+    products = Mock()
+    products.count_by.return_value = 3
+    events = MagicMock()
+
+    handler = DeleteCategoryCommandHandler(mock_repo, products, events)
+    with pytest.raises(CategoryInUseError) as error:
+        handler.handle(DeleteCategoryCommand(category_id=1))
+
+    assert error.value.error_code == "RECORD_IN_USE"
+    assert error.value.extra == {"product_count": 3}
+    mock_repo.delete.assert_not_called()
+    events.publish.assert_not_called()
+
+
+def test_a_category_name_is_kept_without_spaces_around_it():
+    assert Category(name="  Herramientas ", description=None).name == "Herramientas"
+
+
+def test_a_sku_is_kept_as_written_without_spaces_around_it():
+    assert Product(name="Martillo", sku=" Mart-16 ").sku == "Mart-16"

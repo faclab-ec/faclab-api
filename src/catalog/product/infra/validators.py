@@ -167,6 +167,9 @@ class ProductPresentationResponse(ProductPresentationRequest):
 
 class ProductResponse(ProductRequest):
     id: int = Field(ge=1, description="Product ID")
+    category_name: str | None = Field(
+        None, description="Name of its category (only in the list of products)"
+    )
     unit_symbol: str | None = Field(
         description="Symbol of the product's unit of measure"
     )
@@ -191,7 +194,12 @@ class ProductBarcodeResponse(BaseModel):
 
 # Query Params
 class CategoryQueryParams(QueryParams):
-    pass
+    search: str | None = Field(
+        None,
+        min_length=1,
+        max_length=100,
+        description="Text to look for in the name (case-insensitive)",
+    )
 
 
 class ProductQueryParams(QueryParams):

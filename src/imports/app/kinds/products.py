@@ -35,7 +35,7 @@ from src.imports.app.kinds.base import (
     KindImporter,
     RowPlan,
 )
-from src.imports.app.lookups import ImportLookups, key
+from src.imports.app.lookups import ImportLookups, key, sku_key
 from src.imports.domain.entities import ImportJob, ImportKind, ImportMode
 from src.shared.domain.tax import (
     CONSTRUCTION_MATERIAL_TAX_CODE,
@@ -248,7 +248,7 @@ class ProductImporter(KindImporter):
         self.create_category = create_category
 
     def _plan(self, plans: list[RowPlan], mode: ImportMode) -> None:
-        self.unique_in_file(plans, lambda p: p.get(SKU), SKU, "El SKU")
+        self.unique_in_file(plans, lambda p: sku_key(p.get(SKU)), SKU, "El SKU")
         self.unique_in_file(plans, lambda p: p.get(BARCODE), BARCODE, "El código")
         plans = [plan for plan in plans if plan.ok]
         products = self.lookups.products(plan.get(SKU) for plan in plans)
@@ -266,7 +266,7 @@ class ProductImporter(KindImporter):
         }
 
         for plan in plans:
-            existing = products.get(plan.get(SKU))
+            existing = products.get(sku_key(plan.get(SKU)))
             if existing is not None:
                 plan.target_id = existing.require_id()
                 if mode == ImportMode.SKIP:
@@ -346,16 +346,18 @@ class ProductImporter(KindImporter):
                     payload["category_id"] = self._category(
                         new_category, created_categories
                     )
-                payload.pop("sku")
+                # The file's SKU for a new product; an existing one keeps its
+                # own, which the file may write in other case (QA FQA-H-42)
+                sku = payload.pop("sku")
                 if plan.target_id is None:
                     result = self.create.handle(
-                        CreateProductCommand(sku=plan.get(SKU), **payload)
+                        CreateProductCommand(sku=sku, **payload)
                     )
                     plan.record_id = result["id"]
                 else:
                     self.update.handle(
                         UpdateProductCommand(
-                            product_id=plan.target_id, sku=plan.get(SKU), **payload
+                            product_id=plan.target_id, sku=sku, **payload
                         )
                     )
                     plan.record_id = plan.target_id

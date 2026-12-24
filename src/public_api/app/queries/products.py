@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 from wireup import injectable
 
@@ -48,7 +48,10 @@ class ListApiProductsQueryHandler(QueryHandler[ListApiProductsQuery, Page]):
     def _handle(self, query: ListApiProductsQuery) -> Page:
         statement = select(ProductModel).where(*tenant_criteria(ProductModel))
         if query.sku is not None:
-            statement = statement.where(ProductModel.sku == query.sku)
+            # Whatever its case, as the SKU is unique (QA FQA-H-42)
+            statement = statement.where(
+                func.lower(ProductModel.sku) == query.sku.strip().lower()
+            )
         if query.barcode is not None:
             statement = statement.where(
                 exists().where(

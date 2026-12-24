@@ -203,6 +203,31 @@ def test_executing_an_update_sends_the_whole_product():
     assert plans[0].record_id == 1
 
 
+def test_a_sku_in_other_case_is_the_same_product_and_keeps_its_own():
+    """QA FQA-H-42: «mart-16» updates «MART-16» instead of creating another"""
+    lookups = FakeImportLookups()
+    existing = product(1, "MART-16")
+    lookups.product_list = [existing]
+    lookups.presentation_list = [base(existing)]
+    importer = _importer(lookups)
+    plans = importer.plan(
+        rows({"sku": "mart-16", "nombre": "Martillo"}), ImportMode.UPDATE
+    )
+
+    importer.execute(_job(), plans)
+
+    assert plans[0].action == A.UPDATE and plans[0].target_id == 1
+    command = mocked(importer.update).handle.call_args.args[0]
+    assert command.sku == "MART-16"
+    mocked(importer.create).handle.assert_not_called()
+
+
+def test_a_sku_repeated_in_other_case_in_the_file_is_an_error():
+    [_, repeated] = _importer().plan(rows(_row("A-1"), _row("a-1")), ImportMode.SKIP)
+
+    assert not repeated.ok
+
+
 def test_ten_thousand_rows_are_planned_with_a_handful_of_lookups():
     lookups = FakeImportLookups()
     file = rows(

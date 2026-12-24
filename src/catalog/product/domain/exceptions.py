@@ -2,9 +2,32 @@ from src.shared.domain.exceptions import (
     AlreadyExistsError,
     DomainError,
     InvalidValueError,
+    RecordInUseError,
     ValidationError,
 )
 from src.shared.domain.tax import CONSTRUCTION_MATERIAL_TAX_CODE
+
+
+class CategoryNameAlreadyExistsError(AlreadyExistsError):
+    """Another category of the company has the name, whatever its case (QA
+    FQA-H-34)"""
+
+    error_code = "CATEGORY_NAME_ALREADY_EXISTS"
+
+    def __init__(self):
+        super().__init__("A category with this name already exists")
+
+
+class CategoryInUseError(RecordInUseError):
+    """A category with products isn't deleted (QA FQA-H-35): they would lose it
+    without notice. They move to another category first."""
+
+    def __init__(self, product_count: int):
+        super().__init__(
+            f"The category has {product_count} products: move them to another "
+            "category first",
+            extra={"product_count": product_count},
+        )
 
 
 class ProductSkuAlreadyExistsError(AlreadyExistsError):

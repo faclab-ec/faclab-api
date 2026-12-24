@@ -125,6 +125,19 @@ producto tiene presentaciones (`product_presentations`, `ProductPresentation`):
   encuentra un producto por el codigo de barras de cualquiera de sus presentaciones activas, y `GET
   /api/pos/products/barcode?code=` responde el producto y la presentacion de un codigo escaneado.
 
+**SKU y nombre de categoria (QA FQA-H-34, FQA-H-42):** se guardan como se escribieron, sin los espacios
+de los bordes, y son unicos en la empresa sin distinguir mayusculas: «mart-16» no se acepta junto a
+«MART-16» (409 `PRODUCT_SKU_ALREADY_EXISTS`), ni «agro» junto a «Agro» (409
+`CATEGORY_NAME_ALREADY_EXISTS`). Los indices unicos `uq_products_tenant_sku` y
+`uq_categories_tenant_name` comparan `lower(...)`, y la importacion, la especificacion `ProductBySku`
+y `?sku=` de la API publica buscan igual. La migracion `9e921a922928` se detiene, nombrando los ids,
+si una empresa ya tiene dos que solo difieren en mayusculas.
+
+**Categorias:** una categoria con productos no se borra (409 `RECORD_IN_USE` con `productCount`, QA
+FQA-H-35): primero se pasan sus productos a otra. `GET /api/admin/categories` las ordena por nombre y
+acepta `search` (parte del nombre, sin mayusculas); el listado de productos lleva `categoryName` (QA
+FQA-H-37).
+
 **Comandos:** `CreateCategory`, `UpdateCategory`, `DeleteCategory`, `CreateProduct`, `UpdateProduct`, `DeleteProduct`, `CreateProductPresentation`, `UpdateProductPresentation`, `DeleteProductPresentation`
 
 **Queries:** `GetAllCategories`, `GetCategoryById`, `GetAllProducts`, `GetProductById`, `SearchProducts`, `GetProductByBarcode`, `GetProductPresentations`
@@ -150,6 +163,15 @@ acepta enteros, y una cantidad con más decimales responde 422 `QUANTITY_PRECISI
 movimientos que crean los documentos no se validan otra vez. Las respuestas de producto llevan
 `unitSymbol` y `quantityDecimals`. Desde S5.2 todo producto tiene unidad: la migracion
 `e3b7a91c5d20` dio a los que no tenian la unidad `und` ("Unidad", 0 decimales) de su empresa.
+
+**Unidades por defecto (QA FQA-H-33):** al aprovisionar una empresa (`SetUpTenantStructureCommand`)
+recibe las unidades mas usadas en ferreteria, con sus decimales: Unidad `und` 0, Par `par` 0, Juego
+`jgo` 0, Metro `m` 2, Metro cuadrado `m2` 2, Metro cubico `m3` 2, Kilogramo `kg` 3, Libra `lb` 2,
+Litro `L` 2 y Galon `gal` 2 (`ensure_default_units`, `src/catalog/uom/app/defaults.py`). Solo crea las
+que le faltan, comparando el simbolo sin mayusculas; una empresa que ya tenia sucursales no recibe
+ninguna. Caja, rollo o saco no son unidades sino presentaciones. `GET /api/admin/units-of-measure`
+acepta `search` (parte del nombre o del simbolo). Una unidad que usa algun producto no se borra (409
+`RECORD_IN_USE`): se desactiva.
 
 **Comandos:** `CreateUnitOfMeasure`, `UpdateUnitOfMeasure`, `DeleteUnitOfMeasure`
 

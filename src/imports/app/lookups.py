@@ -3,14 +3,15 @@
 
 Cada método recibe las claves que aparecen en el archivo (SKUs, códigos de
 barras, identificaciones) y devuelve solo las que existen. Los nombres y
-códigos se comparan sin mayúsculas (`key()`); SKUs, códigos de barras e
-identificaciones, tal cual.
+códigos se comparan sin mayúsculas (`key()`), y los SKUs también (`sku_key()`,
+QA FQA-H-42); códigos de barras e identificaciones, tal cual.
 """
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import overload
 
 from src.catalog.product.domain.entities import Product
 from src.customers.domain.entities import Customer
@@ -20,6 +21,18 @@ from src.suppliers.domain.entities import Supplier
 def key(value: str) -> str:
     """Un nombre o código como clave: sin mayúsculas ni espacios en los bordes"""
     return value.strip().casefold()
+
+
+@overload
+def sku_key(value: str) -> str: ...
+@overload
+def sku_key(value: None) -> None: ...
+@overload
+def sku_key(value: str | None) -> str | None: ...
+def sku_key(value: str | None) -> str | None:
+    """Un SKU como clave, como lo compara el índice único de la base: sin
+    mayúsculas (`lower`) ni espacios en los bordes (QA FQA-H-42)"""
+    return None if value is None else value.strip().lower()
 
 
 @dataclass(frozen=True)
@@ -83,7 +96,7 @@ class ImportLookups(ABC):
 
     @abstractmethod
     def products(self, skus: Iterable[str]) -> dict[str, Product]:
-        """Por SKU"""
+        """Por SKU sin mayúsculas (`sku_key`): «mart-16» encuentra «MART-16»"""
 
     @abstractmethod
     def presentations(
