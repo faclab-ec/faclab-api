@@ -73,6 +73,21 @@ class PriceItemRef:
 
 
 @dataclass(frozen=True)
+class CatalogRef:
+    """Una presentación que se vende, con lo que ayuda a ponerle precio"""
+
+    product_id: int
+    sku: str
+    product_name: str
+    category: str | None
+    presentation_id: int
+    presentation_name: str
+    # Los de la presentación: propios, o factor × los del producto
+    sale_price: Decimal | None
+    purchase_price: Decimal | None
+
+
+@dataclass(frozen=True)
 class WarehouseRef:
     id: int
     code: str
@@ -117,6 +132,11 @@ class ImportLookups(ABC):
         self, price_list_ids: Iterable[int], product_ids: Iterable[int]
     ) -> dict[tuple[int, int, Decimal], PriceItemRef]:
         """Por (lista, presentación, cantidad mínima)"""
+
+    @abstractmethod
+    def catalog(self) -> list[CatalogRef]:
+        """Las presentaciones activas de los productos activos, por nombre del
+        producto y, en cada uno, la base primero y luego por factor"""
 
     @abstractmethod
     def customers(self, tax_ids: Iterable[str]) -> dict[str, Customer]:

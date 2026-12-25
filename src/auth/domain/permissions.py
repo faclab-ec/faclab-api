@@ -63,6 +63,9 @@ class Permission(StrEnum):
     # Bulk import of initial data (S5.8): catalog, prices, customers,
     # suppliers and opening stock at once
     IMPORT_WRITE = "import:write"
+    # The prices of a list as a sheet (QA FQA-H-47): download it and import it.
+    # Of the bulk import, only the prices template
+    PRICE_IMPORT = "price:import"
     # Export of all the company's data (S8.7, LOPDP): a ZIP with everything it
     # holds, personal data of its customers and users included
     DATA_EXPORT = "data:export"
@@ -89,7 +92,7 @@ _ALL_READS = frozenset(
 )
 
 # The structure (SRI establishments and emission points), the audit log, the
-# bulk import and the integration clients are the admin's
+# bulk import (but for prices) and the integration clients are the admin's
 _MANAGER_PERMS = frozenset(Permission) - frozenset(
     {
         Permission.USER_MANAGE,

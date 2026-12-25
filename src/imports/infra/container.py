@@ -18,6 +18,7 @@ from src.imports.app.queries.imports import (
     GetImportTemplateQueryHandler,
     GetImportTemplatesQueryHandler,
 )
+from src.imports.app.queries.price_list_sheet import GetPriceListSheetQueryHandler
 from src.imports.infra.lookups import SqlAlchemyImportLookups
 from src.imports.infra.mappers import ImportJobMapper, ImportRowMapper
 from src.imports.infra.repositories import (
@@ -48,4 +49,5 @@ INJECTABLES = [
     GetImportQueryHandler,
     GetImportRowsQueryHandler,
     GetImportErrorsQueryHandler,
+    GetPriceListSheetQueryHandler,
 ]

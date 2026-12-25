@@ -117,6 +117,27 @@ def require_permission(*required: Permission):
     return _dep
 
 
+def require_any_permission(*accepted: Permission):
+    """Like `require_permission`, for a route that more than one permission
+    opens: the user needs one of them. What each one lets see or do is the
+    route's to narrow."""
+
+    def _dep(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> AuthenticatedUser:
+        if user.must_change_password:
+            raise PasswordChangeRequiredError(
+                "password change required before any other action"
+            )
+        if not set(accepted) & set(user.permissions):
+            raise PermissionDeniedError(
+                f"missing permissions: any of {[p.value for p in accepted]}"
+            )
+        return user
+
+    return _dep
+
+
 def require_scope(*required: Scope):
     """The integration client of the request, with every scope of `required`
     (`INSUFFICIENT_SCOPE`, 403). The routes that integrations call (the public

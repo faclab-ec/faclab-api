@@ -233,6 +233,9 @@ motivo y queda en la bitacora (`sale.price_overridden`).
 `DeletePriceListItem`, todos auditados (`price_list.created/updated/deleted`,
 `price_list.item_created/updated/deleted`, con la lista como recurso)
 
+**Carga en bloque (QA FQA-H-47):** desde la pagina de una lista se descarga una hoja con todo el catalogo
+activo y sus precios, y se importa de vuelta (`price:import`; ver [imports-spec.md](imports-spec.md), 3.1)
+
 **Queries:** `GetPriceLists` (la general primero, luego por nombre; filtro `isActive`),
 `GetPriceList`, `GetPriceListItems` (filtro `productId`; con el nombre y el SKU del producto y el
 nombre y el factor de la presentacion), `ResolvePrices`
@@ -684,7 +687,8 @@ de las listas, clientes, proveedores y saldos iniciales de inventario con su cos
 fila por fila sin escribir nada del negocio (`import_jobs` e `import_job_rows`, con RLS) y, confirmado,
 el worker lo importa por lotes con los comandos de cada modulo a nombre de quien lo subio. Cada fila se
 identifica por su clave natural (SKU, identificacion, codigo): repetir el archivo no duplica nada.
-Permiso `import:write` (solo ADMIN). Especificacion en [imports-spec.md](imports-spec.md) y guia
+Permiso `import:write` (solo ADMIN); `price:import` (ADMIN y MANAGER) abre solo la plantilla de precios y
+la hoja de cada lista (`GET /api/admin/imports/price-lists/{id}/sheet`, QA FQA-H-47). Especificacion en [imports-spec.md](imports-spec.md) y guia
 para usuarios en [imports-guide.md](imports-guide.md).
 
 ---

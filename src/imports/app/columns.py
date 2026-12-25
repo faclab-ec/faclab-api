@@ -40,6 +40,10 @@ class Column:
     required: bool = False
     parse: Parser = lambda value: value
 
+    @property
+    def is_number(self) -> bool:
+        return self.parse in (money, quantity, positive_quantity, whole)
+
     def dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
@@ -83,7 +87,12 @@ def _decimal(value: str, scale: int) -> Decimal:
         raise CellError(f"No es un número: {value}")
     exponent = number.normalize().as_tuple().exponent
     if isinstance(exponent, int) and -exponent > scale:
-        raise CellError(f"Admite hasta {scale} decimales")
+        raise CellError(
+            f"Admite hasta {scale} decimales: redondéelo (en una fórmula de Excel, "
+            "con REDONDEAR)"
+            if scale
+            else "Debe ser un número entero"
+        )
     if abs(number) >= Decimal(10) ** _INTEGER_DIGITS:
         raise CellError("Es demasiado grande")
     return number

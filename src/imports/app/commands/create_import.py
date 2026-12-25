@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from wireup import injectable
 
 from src.imports.app.columns import header_name
-from src.imports.app.kinds import TEMPLATES, KindImporters
+from src.imports.app.kinds import REFERENCES, TEMPLATES, KindImporters
+from src.imports.app.kinds.prices import PriceImporter
 from src.imports.app.repositories import ImportJobRepository, ImportRowRepository
 from src.imports.domain.entities import (
     ImportJob,
@@ -30,6 +31,8 @@ class CreateImportCommand(Command):
     header: Sequence[object]
     rows: Iterable[tuple[int, Sequence[str | None]]]
     max_rows: int
+    # Only prices of this list (the upload of a price list's page)
+    price_list_id: int | None = None
 
 
 @injectable(lifetime="scoped")
@@ -54,7 +57,15 @@ class CreateImportCommandHandler(CommandHandler[CreateImportCommand, dict]):
     def _handle(self, command: CreateImportCommand) -> dict:
         positions = self._positions(command)
         rows = self._rows(command, positions)
-        plans = self.importers.of(command.kind).plan(rows, command.mode)
+        importer = self.importers.of(command.kind)
+        if command.price_list_id is not None:
+            if not isinstance(importer, PriceImporter):
+                raise ImportFileInvalidError(
+                    "Solo la plantilla de precios se importa en una lista",
+                    detail=f"kind={command.kind}",
+                )
+            importer.ensure_only_list(rows, command.price_list_id)
+        plans = importer.plan(rows, command.mode)
         for row, plan in zip(rows, plans, strict=True):
             row.action = plan.action
             row.errors = [error.dict() for error in plan.errors] or None
@@ -80,7 +91,8 @@ class CreateImportCommandHandler(CommandHandler[CreateImportCommand, dict]):
     def _positions(command: CreateImportCommand) -> dict[str, int]:
         """Dónde está cada columna de la plantilla en el archivo"""
         columns = TEMPLATES[command.kind]
-        known = {column.name for column in columns}
+        ignored = {column.name for column in REFERENCES[command.kind]}
+        known = {column.name for column in columns} | ignored
         names = [header_name(cell) for cell in command.header]
         unknown = [
             str(cell)
@@ -110,7 +122,11 @@ class CreateImportCommandHandler(CommandHandler[CreateImportCommand, dict]):
                 "Faltan columnas obligatorias: " + ", ".join(missing),
                 detail=",".join(missing),
             )
-        return {name: index for index, name in enumerate(names) if name}
+        return {
+            name: index
+            for index, name in enumerate(names)
+            if name and name not in ignored
+        }
 
     @staticmethod
     def _rows(

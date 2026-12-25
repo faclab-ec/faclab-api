@@ -16,7 +16,8 @@ técnica está en [imports-spec.md](imports-spec.md).
 5. Con el archivo sin errores, se confirma. La importación corre en segundo plano y la pantalla
    muestra su avance; se puede salir de ella mientras tanto.
 
-Solo un administrador puede importar. Cada registro queda a su nombre en la bitácora de auditoría.
+Solo un administrador puede importar, salvo los **precios por lista**, que también puede importar un
+gerente. Cada registro queda en la bitácora de auditoría a nombre de quien subió el archivo.
 
 ## 2. Orden de carga
 
@@ -60,7 +61,8 @@ identificación, la bodega con la ubicación y el SKU).
 - **IVA**: `15`, `5`, `0`, `EXENTO`, `NO_OBJETO` o el código (`VAT_15`). Vacío al crear: 15 %.
 - **Ceros iniciales**: la plantilla de Excel trae las celdas como texto para que Excel no quite el cero
   de una cédula (`0102030405`) ni de un código de barras. Si igual se pierde, una cédula de 9 dígitos
-  o un RUC de 12 se completan con el cero.
+  o un RUC de 12 se completan con el cero. Las columnas de números no son texto, para poder escribir
+  fórmulas en ellas.
 - **Límites**: 10 MB y 50.000 filas por archivo. Un archivo más grande se divide en varios.
 
 ## 5. Plantillas
@@ -114,10 +116,27 @@ La presentación base (la unidad) se crea con el producto y no va en esta planti
 | `sku` | Siempre | SKU del producto (debe existir) | TOR-0001 |
 | `presentacion` | No | Nombre de la presentación; vacía: la unidad base | Caja x100 |
 | `cantidad_minima` | No | Desde qué cantidad (en la presentación) aplica; vacía: 0, el precio base de la lista | 10 |
-| `precio` | Para crear | Precio de la presentación sin IVA | 12.90 |
+| `precio` | No | Precio de la presentación sin IVA; vacía: el producto no se agrega a la lista, o conserva el precio que ya tiene | 12.90 |
 
 La lista **General** solo guarda escalas por volumen: su precio base es el del producto, así que en
 ella `cantidad_minima` debe ser mayor que cero.
+
+**La forma más rápida de llenar una lista** es desde su propia página, **Catálogo → Listas de precios**,
+al abrir la lista:
+
+1. **Descargar precios** baja una hoja de Excel con todos los productos activos y sus presentaciones,
+   con el precio que tienen en esa lista o vacío. Trae además `producto`, `categoria`,
+   `precio_producto` y `costo_producto`, que solo sirven para guiarse: no se importan.
+2. Se llena la columna `precio`, a mano o con una fórmula. Un 10 % menos que el precio del producto es
+   `=H2*0,9` (o `=H2*0.9`, según cómo escriba los decimales su Excel), copiada a las demás filas. Con
+   precios de más de 6 decimales se usa `=REDONDEAR(H2*0,9;2)`. Se puede filtrar por categoría para
+   llenar solo una parte.
+3. **Importar precios** sube la hoja, muestra cuántos precios se crean y cuántos cambian, y pide
+   confirmar. Las filas que quedaron sin precio se saltan.
+
+Para un precio por cantidad se agrega una fila igual con su `cantidad_minima`. Dejar un precio vacío
+no lo quita de la lista: se elimina desde la página de la lista. Un archivo con precios de otra lista
+se rechaza entero, para no cargarlos donde no van.
 
 ### Clientes
 
@@ -198,6 +217,9 @@ Medido el 2026-11-16 en el entorno local (macOS con OrbStack, PostgreSQL 17 en D
 con su configuración por defecto): un archivo de **10.000 productos** (706 KiB) se validó en
 **0,8 s** y se importó en **37,6 s** (unas 266 filas por segundo). Cada producto pasa por el mismo
 comando que la pantalla, con su presentación base y su entrada de bitácora.
+
+Medido el 2026-12-24 en el mismo entorno: la hoja de precios de una lista con esos 10.000 productos
+(358 KiB) se descarga en **0,7 s** y se valida en **2,1 s**.
 
 Para repetir la medición:
 

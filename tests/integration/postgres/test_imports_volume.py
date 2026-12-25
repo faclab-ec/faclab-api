@@ -1,6 +1,7 @@
 """Volume of a bulk import (S5.8): a synthetic file of IMPORT_VOLUME_ROWS
 products (1,000 by default, so the suite stays quick) is validated and then
-imported by the worker, measuring both steps.
+imported by the worker, measuring both steps. Then the prices of a list are
+downloaded with the whole catalog and uploaded again (QA FQA-H-47).
 
 The measurement of 10,000 products documented in docs/imports-guide.md:
 
@@ -69,3 +70,26 @@ def test_a_large_file_is_validated_and_imported_in_a_measured_time(
         assert conn.execute(text("SELECT count(*) FROM categories")).scalar_one() == 25
     assert validated < ROWS * MAX_SECONDS_PER_ROW
     assert imported < ROWS * MAX_SECONDS_PER_ROW
+
+    price_list = api.post("/api/admin/price-lists", {"name": "Mayorista"})
+    start = time.perf_counter()
+    sheet = client.get(
+        f"/api/admin/imports/price-lists/{price_list['id']}/sheet", headers=api.headers
+    )
+    downloaded = time.perf_counter() - start
+    assert sheet.status_code == 200, sheet.text
+    start = time.perf_counter()
+    prices = api.post(
+        "/api/admin/imports",
+        files={"file": ("precios.xlsx", sheet.content, "application/octet-stream")},
+        data={"kind": "PRICES", "mode": "UPDATE", "priceListId": price_list["id"]},
+    )
+    read = time.perf_counter() - start
+    print(
+        f"Prices of {ROWS} products ({len(sheet.content) / 1024:.0f} KiB): "
+        f"downloaded in {downloaded:.1f}s, validated in {read:.1f}s"
+    )
+    # Nothing was filled in: every row is skipped
+    assert prices["planned"]["skip"] == ROWS, prices
+    assert downloaded < ROWS * MAX_SECONDS_PER_ROW
+    assert read < ROWS * MAX_SECONDS_PER_ROW

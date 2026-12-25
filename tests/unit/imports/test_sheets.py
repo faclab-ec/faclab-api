@@ -272,6 +272,65 @@ def test_a_csv_is_written_with_a_bom_for_excel():
     ]
 
 
+def test_a_csv_writes_amounts_without_padding():
+    content = write_csv(["precio"], [[Decimal("12.900000")], [Decimal("100")]])
+
+    assert content.decode("utf-8-sig").splitlines() == ["precio", "12.9", "100"]
+
+
+def test_an_xlsx_keeps_text_as_text_and_amounts_as_numbers():
+    content = write_xlsx(
+        ["sku", "precio", "producto"],
+        [
+            ["0012", Decimal("12.900000"), "=1+1"],
+            ["TOR-1", None, "Tornillo\x0b 1/2"],
+        ],
+        "precios",
+        numbers=("precio",),
+    )
+
+    sheet = load_workbook(io.BytesIO(content))["precios"]
+    assert [[cell.value for cell in row] for row in sheet.iter_rows(min_row=2)] == [
+        ["0012", 12.9, "=1+1"],
+        ["TOR-1", None, "Tornillo 1/2"],
+    ]
+    # A name that starts with "=" is not a formula
+    assert sheet["C2"].data_type == "s"
+    # Excel only calculates a formula typed in a cell that isn't text
+    formats = {
+        letter: sheet.column_dimensions[letter].number_format for letter in "ABC"
+    }
+    assert formats == {"A": "@", "B": "General", "C": "@"}
+    assert (sheet.freeze_panes, sheet.auto_filter.ref) == ("A2", "A1:C3")
+    table = read_table(io.BytesIO(content), "precios.xlsx", MAX_LINES)
+    assert [cells for _, cells in table.rows] == [
+        ["0012", "12.9", "=1+1"],
+        ["TOR-1", None, "Tornillo 1/2"],
+    ]
+
+
+def test_the_noise_of_a_formula_is_not_a_decimal_of_its_price():
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["precio"])
+    for value in (1.1 * 0.9, 0.1 + 0.2, 1234567.123456, 12.1 / 3):
+        sheet.append([value])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    table = read_table(buffer, "precios.xlsx", MAX_LINES)
+    values = [cells[0] or "" for _, cells in table.rows]
+
+    assert [money(value) for value in values[:3]] == [
+        Decimal("0.99"),
+        Decimal("0.3"),
+        Decimal("1234567.123456"),
+    ]
+    with pytest.raises(CellError, match="REDONDEAR"):
+        money(values[3])
+
+
 def test_an_xlsx_template_has_its_header_and_an_instructions_sheet():
     content = write_xlsx(
         ["sku", "nombre"],

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 from src.catalog.product.domain.entities import Product
 from src.customers.domain.entities import Customer
 from src.imports.app.lookups import (
+    CatalogRef,
     ImportLookups,
     LocationRef,
     PresentationRef,
@@ -19,10 +20,9 @@ from src.imports.app.lookups import (
     key,
     sku_key,
 )
-from src.imports.app.repositories import ImportJobRepository, ImportRowRepository
+from src.imports.app.repositories import ImportJobRepository, ImportRowRepository, Kinds
 from src.imports.domain.entities import (
     ImportJob,
-    ImportKind,
     ImportRow,
     ImportRowAction,
     ImportStatus,
@@ -99,6 +99,24 @@ class FakeImportLookups(ImportLookups):
             for item in self.price_item_list
             if item.price_list_id in lists
         }
+
+    def catalog(self) -> list[CatalogRef]:
+        self.calls += 1
+        products = {p.id: p for p in self.product_list}
+        return [
+            CatalogRef(
+                product_id=ref.product_id,
+                sku=products[ref.product_id].sku,
+                product_name=products[ref.product_id].name,
+                category=None,
+                presentation_id=ref.id,
+                presentation_name=ref.name,
+                sale_price=ref.sale_price or products[ref.product_id].sale_price,
+                purchase_price=ref.purchase_price,
+            )
+            for ref in self.presentation_list
+            if ref.is_active and products[ref.product_id].is_active
+        ]
 
     def customers(self, tax_ids: Iterable[str]) -> dict[str, Customer]:
         self.calls += 1
@@ -230,7 +248,7 @@ class InMemoryImportJobs(ImportJobRepository):
 
     def page(
         self,
-        kind: ImportKind | None,
+        kinds: Kinds,
         status: ImportStatus | None,
         limit: int,
         offset: int,
@@ -238,7 +256,7 @@ class InMemoryImportJobs(ImportJobRepository):
         jobs = [
             job
             for job in sorted(self.rows.values(), key=lambda j: -j.require_id())
-            if (kind is None or job.kind == kind)
+            if (kinds is None or job.kind in kinds)
             and (status is None or job.status == status)
         ]
         return {

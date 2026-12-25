@@ -1,11 +1,15 @@
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 
 from src.auth.domain.entities import AuthenticatedUser, Role
-from src.auth.domain.exceptions import PermissionDeniedError
+from src.auth.domain.exceptions import (
+    PasswordChangeRequiredError,
+    PermissionDeniedError,
+)
 from src.auth.domain.permissions import Permission, permissions_for
-from src.auth.infra.dependencies import require_permission
+from src.auth.infra.dependencies import require_any_permission, require_permission
 
 
 def _make_user(role: Role) -> AuthenticatedUser:
@@ -58,3 +62,20 @@ def test_viewer_blocked_on_user_manage():
     dep = require_permission(Permission.USER_MANAGE)
     with pytest.raises(PermissionDeniedError):
         dep(user=viewer)
+
+
+def test_any_of_several_permissions_opens_a_route():
+    dep = require_any_permission(Permission.IMPORT_WRITE, Permission.PRICE_IMPORT)
+
+    # The manager has only the second one
+    assert dep(user=_make_user(Role.MANAGER)).role == Role.MANAGER
+    assert dep(user=_make_user(Role.ADMIN)).role == Role.ADMIN
+    with pytest.raises(PermissionDeniedError):
+        dep(user=_make_user(Role.OPERATOR))
+
+
+def test_any_permission_waits_for_the_password_change():
+    user = replace(_make_user(Role.ADMIN), must_change_password=True)
+
+    with pytest.raises(PasswordChangeRequiredError):
+        require_any_permission(Permission.IMPORT_WRITE)(user=user)

@@ -356,14 +356,6 @@ def test_templates_are_downloaded_as_xlsx_or_csv(api):
     )
 
 
-def test_only_an_admin_imports(client, auth_headers):
-    manager = Api(client, auth_headers(Role.MANAGER, username="manager-imports"))
-
-    error = manager.error("GET", "/api/admin/imports", 403)
-
-    assert error["code"] == "PERMISSION_DENIED"
-
-
 def test_the_cost_of_an_opening_balance_sets_the_average(api, pg_engine):
     run(api, upload(api, "PRODUCTS", PRODUCTS))
     run(
@@ -392,3 +384,139 @@ def test_the_cost_of_an_opening_balance_sets_the_average(api, pg_engine):
         ).one()
     # 100 at 0.10 plus 200 at 0.07
     assert (quantity, cost) == (Decimal(300), Decimal("0.080000"))
+
+
+# -- the prices of a list (QA FQA-H-47) ----------------------------------------
+
+
+def _price_list(api: Api, name: str) -> dict:
+    [found] = [p for p in api.get("/api/admin/price-lists") if p["name"] == name]
+    return found
+
+
+def _sheet(api: Api, price_list_id: int, sheet_format: str = "xlsx") -> bytes:
+    response = api.client.get(
+        f"/api/admin/imports/price-lists/{price_list_id}/sheet",
+        params={"format": sheet_format},
+        headers=api.headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="precios-mayorista.{sheet_format}"'
+    )
+    return response.content
+
+
+def _upload_prices(api: Api, content: bytes, price_list_id: int) -> dict:
+    return api.post(
+        "/api/admin/imports",
+        files={"file": ("precios.xlsx", content, "application/octet-stream")},
+        data={"kind": "PRICES", "mode": "UPDATE", "priceListId": price_list_id},
+    )
+
+
+def test_a_manager_fills_the_sheet_of_a_list_and_imports_it(
+    api, client, auth_headers, pg_engine
+):
+    for kind, content in (
+        ("PRODUCTS", PRODUCTS),
+        ("PRESENTATIONS", PRESENTATIONS),
+        ("PRICES", PRICES),
+    ):
+        run(api, upload(api, kind, content))
+    make_product(api, "DESC-01", name="Pintura descontinuada", isActive=False)
+    manager = Api(client, auth_headers(Role.MANAGER, full_name="Gerente Uno"))
+    wholesale = _price_list(api, "Mayorista")
+
+    lines = _sheet(manager, wholesale["id"], "csv").decode("utf-8-sig").splitlines()
+    assert lines == [
+        "lista,sku,presentacion,cantidad_minima,precio,producto,categoria,"
+        "precio_producto,costo_producto",
+        "Mayorista,CAB-1,Metro,0,,Cable 12 AWG,Eléctricos,0.75,0.4",
+        "Mayorista,CAB-1,Rollo 50 m,0,,Cable 12 AWG,Eléctricos,35,20",
+        "Mayorista,CEM-1,Unidad,0,,Cemento 50 kg,Construcción,8.1,6.2",
+        "Mayorista,TOR-1,Unidad,0,0.12,Tornillo 1/2,Tornillería,0.15,0.08",
+        "Mayorista,TOR-1,Caja x100,0,,Tornillo 1/2,Tornillería,13.5,8",
+        "Mayorista,TOR-1,Caja x100,10,11.9,Tornillo 1/2,Tornillería,13.5,8",
+    ]
+
+    # As it came, it writes nothing
+    sheet = _sheet(manager, wholesale["id"])
+    before = counts(pg_engine, "price_list_items")
+    same = _upload_prices(manager, sheet, wholesale["id"])
+    assert same["planned"] == {
+        "create": 0,
+        "update": 0,
+        "unchanged": 2,
+        "skip": 4,
+        "error": 0,
+    }
+    assert run(manager, same)["status"] == "COMPLETED"
+    assert counts(pg_engine, "price_list_items") == before
+
+    # The cement at 10% off, as Excel leaves it, and the screw at another price
+    workbook = load_workbook(io.BytesIO(sheet))
+    prices = workbook["precios"]
+    prices["E4"] = 8.1 * 0.9
+    prices["E5"] = 0.11
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    job = run(manager, _upload_prices(manager, buffer.getvalue(), wholesale["id"]))
+
+    assert (job["status"], job["userName"]) == ("COMPLETED", "Gerente Uno")
+    assert (job["done"]["create"], job["done"]["update"]) == (1, 1)
+    items = api.get(f"/api/admin/price-lists/{wholesale['id']}/items")
+    assert {
+        (item["productId"], item["minQuantity"]): item["price"]
+        for item in items
+        if item["minQuantity"] == 0
+    } == {
+        (product(api, "CEM-1")["id"], 0): 7.29,
+        (product(api, "TOR-1")["id"], 0): 0.11,
+    }
+
+
+def test_the_sheet_of_another_list_is_refused(api):
+    make_product(api, "TOR-1")
+    other = api.post("/api/admin/price-lists", {"name": "Sucursal 002"})
+    sheet = _sheet(api, _price_list(api, "Mayorista")["id"])
+
+    error = api.error(
+        "POST",
+        "/api/admin/imports",
+        422,
+        files={"file": ("precios.xlsx", sheet, "application/octet-stream")},
+        data={"kind": "PRICES", "mode": "UPDATE", "priceListId": other["id"]},
+    )
+
+    assert error["code"] == "IMPORT_FILE_INVALID"
+    assert "Mayorista" in error["message"]
+    assert "Sucursal 002" in error["message"]
+
+
+def test_a_manager_imports_prices_and_nothing_else(api, client, auth_headers):
+    products = upload(api, "PRODUCTS", PRODUCTS)
+    manager = Api(client, auth_headers(Role.MANAGER))
+    path = "/api/admin/imports"
+
+    assert manager.get(path) == []
+    assert [t["kind"] for t in manager.get(f"{path}/templates")] == ["PRICES"]
+    for method, url, status, code in (
+        ("GET", f"{path}/templates/PRODUCTS", 403, "PERMISSION_DENIED"),
+        ("GET", f"{path}/{products['id']}", 404, "NOT_FOUND"),
+        ("GET", f"{path}/{products['id']}/rows", 404, "NOT_FOUND"),
+        ("GET", f"{path}/{products['id']}/errors", 404, "NOT_FOUND"),
+        ("POST", f"{path}/{products['id']}/confirm", 404, "NOT_FOUND"),
+    ):
+        assert manager.error(method, url, status)["code"] == code, url
+    error = manager.error(
+        "POST",
+        path,
+        403,
+        files={"file": ("f.csv", PRODUCTS.encode(), "text/csv")},
+        data={"kind": "PRODUCTS", "mode": "SKIP"},
+    )
+    assert error["code"] == "PERMISSION_DENIED"
+    for role in (Role.OPERATOR, Role.VIEWER, Role.CASHIER):
+        other = Api(client, auth_headers(role))
+        assert other.error("GET", path, 403)["code"] == "PERMISSION_DENIED"

@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
 from src.imports.domain.entities import (
     ImportJob,
@@ -9,9 +9,20 @@ from src.imports.domain.entities import (
     ImportStatus,
 )
 from src.shared.app.repositories import Repository
+from src.shared.domain.exceptions import NotFoundError
+
+# The kinds of import a user may see and make; None, every one
+Kinds = Collection[ImportKind] | None
 
 
 class ImportJobRepository(Repository[ImportJob]):
+    def visible(self, job_id: int, kinds: Kinds = None) -> ImportJob:
+        """El trabajo; uno de otro tipo que `kinds` no existe para quien lo pide"""
+        job = self.get_by_id(job_id)
+        if job is None or (kinds is not None and job.kind not in kinds):
+            raise NotFoundError(f"Import with id {job_id} not found")
+        return job
+
     @abstractmethod
     def lock_for_run(self, job_id: int) -> ImportJob | None:
         """El trabajo, bloqueado hasta el fin de la transacción; None si otro
@@ -20,7 +31,7 @@ class ImportJobRepository(Repository[ImportJob]):
     @abstractmethod
     def page(
         self,
-        kind: ImportKind | None,
+        kinds: Kinds,
         status: ImportStatus | None,
         limit: int,
         offset: int,

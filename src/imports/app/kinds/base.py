@@ -75,6 +75,8 @@ class RowPlan:
 class KindImporter(ABC):
     kind: ClassVar[ImportKind]
     columns: ClassVar[tuple[Column, ...]]
+    # Columnas de una hoja descargada que ayudan a llenarla y no se importan
+    reference_columns: ClassVar[tuple[Column, ...]] = ()
 
     def plan(self, rows: Sequence[ImportRow], mode: ImportMode) -> list[RowPlan]:
         plans = [self._read(row) for row in rows]

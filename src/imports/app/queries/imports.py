@@ -7,7 +7,7 @@ from typing import Any
 from wireup import injectable
 
 from src.imports.app.kinds import TEMPLATES
-from src.imports.app.repositories import ImportJobRepository, ImportRowRepository
+from src.imports.app.repositories import ImportJobRepository, ImportRowRepository, Kinds
 from src.imports.domain.entities import (
     ImportJob,
     ImportKind,
@@ -15,7 +15,6 @@ from src.imports.domain.entities import (
     ImportStatus,
 )
 from src.shared.app.queries import Query, QueryHandler
-from src.shared.domain.exceptions import NotFoundError
 
 # Nombre de cada plantilla en los archivos que se descargan
 FILE_NAMES = {
@@ -34,16 +33,9 @@ def job_view(job: ImportJob) -> dict[str, Any]:
     return job.dict()
 
 
-def _job(jobs: ImportJobRepository, job_id: int) -> ImportJob:
-    job = jobs.get_by_id(job_id)
-    if job is None:
-        raise NotFoundError(f"Import with id {job_id} not found")
-    return job
-
-
 @dataclass
 class GetImportTemplatesQuery(Query):
-    pass
+    kinds: Kinds = None
 
 
 @injectable(lifetime="scoped")
@@ -56,6 +48,7 @@ class GetImportTemplatesQueryHandler(QueryHandler[GetImportTemplatesQuery, list]
                 "columns": [column.dict() for column in columns],
             }
             for kind, columns in TEMPLATES.items()
+            if query.kinds is None or kind in query.kinds
         ]
 
 
@@ -74,12 +67,14 @@ class GetImportTemplateQueryHandler(QueryHandler[GetImportTemplateQuery, dict]):
         return {
             "file_name": f"plantilla-{FILE_NAMES[query.kind]}",
             "header": [column.name for column in columns],
+            "numbers": [column.name for column in columns if column.is_number],
             "columns": [column.dict() for column in columns],
         }
 
 
 @dataclass
 class GetImportsQuery(Query):
+    kinds: Kinds = None
     kind: ImportKind | None = None
     status: ImportStatus | None = None
     limit: int = 50
@@ -92,13 +87,17 @@ class GetImportsQueryHandler(QueryHandler[GetImportsQuery, dict]):
         self.jobs = jobs
 
     def _handle(self, query: GetImportsQuery) -> dict[str, Any]:
-        page = self.jobs.page(query.kind, query.status, query.limit, query.offset)
+        kinds = query.kinds
+        if query.kind is not None:
+            kinds = {query.kind} if kinds is None else {query.kind} & set(kinds)
+        page = self.jobs.page(kinds, query.status, query.limit, query.offset)
         return {**page, "items": [job_view(job) for job in page["items"]]}
 
 
 @dataclass
 class GetImportQuery(Query):
     job_id: int
+    kinds: Kinds = None
 
 
 @injectable(lifetime="scoped")
@@ -107,12 +106,13 @@ class GetImportQueryHandler(QueryHandler[GetImportQuery, dict]):
         self.jobs = jobs
 
     def _handle(self, query: GetImportQuery) -> dict[str, Any]:
-        return job_view(_job(self.jobs, query.job_id))
+        return job_view(self.jobs.visible(query.job_id, query.kinds))
 
 
 @dataclass
 class GetImportRowsQuery(Query):
     job_id: int
+    kinds: Kinds = None
     action: ImportRowAction | None = None
     limit: int = 100
     offset: int = 0
@@ -125,7 +125,7 @@ class GetImportRowsQueryHandler(QueryHandler[GetImportRowsQuery, dict]):
         self.rows = rows
 
     def _handle(self, query: GetImportRowsQuery) -> dict[str, Any]:
-        job = _job(self.jobs, query.job_id)
+        job = self.jobs.visible(query.job_id, query.kinds)
         page = self.rows.page(job.require_id(), query.action, query.limit, query.offset)
         return {**page, "items": [row.dict() for row in page["items"]]}
 
@@ -133,6 +133,7 @@ class GetImportRowsQueryHandler(QueryHandler[GetImportRowsQuery, dict]):
 @dataclass
 class GetImportErrorsQuery(Query):
     job_id: int
+    kinds: Kinds = None
 
 
 @injectable(lifetime="scoped")
@@ -145,7 +146,7 @@ class GetImportErrorsQueryHandler(QueryHandler[GetImportErrorsQuery, dict]):
         self.rows = rows
 
     def _handle(self, query: GetImportErrorsQuery) -> dict[str, Any]:
-        job = _job(self.jobs, query.job_id)
+        job = self.jobs.visible(query.job_id, query.kinds)
         columns = [column.name for column in TEMPLATES[job.kind]]
         lines: list[list[Any]] = []
         for row in self.rows.with_errors(job.require_id()):

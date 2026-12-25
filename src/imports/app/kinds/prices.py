@@ -1,7 +1,12 @@
 """Precios de las listas (S5.8): el de una presentación de un producto en una
 lista, desde una cantidad. La lista debe existir; la general solo guarda
-escalas (cantidad mínima mayor que cero)."""
+escalas (cantidad mínima mayor que cero).
 
+La hoja de una lista (QA FQA-H-47, `GetPriceListSheetQuery`) trae todo el
+catálogo con sus precios o vacío: una fila sin precio no hace nada, ni crea ni
+borra, y sus columnas de consulta se ignoran."""
+
+from collections.abc import Sequence
 from decimal import Decimal
 
 from wireup import injectable
@@ -9,13 +14,21 @@ from wireup import injectable
 from src.imports.app.columns import Column, money, quantity, text
 from src.imports.app.kinds.base import NOT_ALLOWED, NOT_FOUND, KindImporter, RowPlan
 from src.imports.app.lookups import ImportLookups, PresentationRef, key, sku_key
-from src.imports.domain.entities import ImportJob, ImportKind, ImportMode
+from src.imports.domain.entities import (
+    ImportJob,
+    ImportKind,
+    ImportMode,
+    ImportRow,
+    ImportRowAction,
+)
+from src.imports.domain.exceptions import ImportFileInvalidError
 from src.pricing.app.commands.items import (
     CreatePriceListItemCommand,
     CreatePriceListItemCommandHandler,
     UpdatePriceListItemCommand,
     UpdatePriceListItemCommandHandler,
 )
+from src.shared.domain.exceptions import NotFoundError
 from src.shared.domain.quantity import presentation_decimals
 
 PRICE_LIST = Column(
@@ -56,9 +69,28 @@ MIN_QUANTITY = Column(
 PRICE = Column(
     "precio",
     "price",
-    "Precio de la presentación sin IVA",
+    "Precio de la presentación sin IVA. Vacío: el producto no se agrega a la "
+    "lista, o conserva el precio que ya tiene",
     "12.90",
     required=True,
+    parse=money,
+)
+# Solo de consulta: la hoja de una lista las trae y al importar se ignoran
+PRODUCT_NAME = Column("producto", "product_name", "Nombre del producto", "Tornillo 1/2")
+CATEGORY = Column("categoria", "category", "Categoría del producto", "Tornillería")
+PRODUCT_PRICE = Column(
+    "precio_producto",
+    "product_price",
+    "Precio de venta de la presentación fuera de la lista, sin IVA. Sirve para "
+    "calcular el de la lista: =H2*0,9",
+    "14.30",
+    parse=money,
+)
+PRODUCT_COST = Column(
+    "costo_producto",
+    "product_cost",
+    "Precio de compra de la presentación, sin IVA",
+    "9.10",
     parse=money,
 )
 
@@ -67,6 +99,7 @@ PRICE = Column(
 class PriceImporter(KindImporter):
     kind = ImportKind.PRICES
     columns = (PRICE_LIST, SKU, PRESENTATION, MIN_QUANTITY, PRICE)
+    reference_columns = (PRODUCT_NAME, CATEGORY, PRODUCT_PRICE, PRODUCT_COST)
 
     def __init__(
         self,
@@ -77,6 +110,24 @@ class PriceImporter(KindImporter):
         self.lookups = lookups
         self.create = create
         self.update = update
+
+    def ensure_only_list(self, rows: Sequence[ImportRow], price_list_id: int) -> None:
+        """El archivo que se sube desde la página de una lista solo trae precios
+        de ella: con otro, los precios irían a la lista equivocada"""
+        price_list = next(
+            (r for r in self.lookups.price_lists().values() if r.id == price_list_id),
+            None,
+        )
+        if price_list is None:
+            raise NotFoundError(f"Price list with id {price_list_id} not found")
+        for row in rows:
+            name = row.data.get(PRICE_LIST.name)
+            if name is not None and key(name) != key(price_list.name):
+                raise ImportFileInvalidError(
+                    f"La fila {row.row_number} es de la lista {name}: suba aquí solo "
+                    f"precios de {price_list.name}",
+                    detail=f"row={row.row_number}",
+                )
 
     def _plan(self, plans: list[RowPlan], mode: ImportMode) -> None:
         lists = self.lookups.price_lists()
@@ -112,7 +163,7 @@ class PriceImporter(KindImporter):
             if presentation is None:
                 continue
             min_quantity = plan.get(MIN_QUANTITY, Decimal(0))
-            if price_list.is_default and min_quantity <= 0:
+            if price_list.is_default and min_quantity <= 0 and plan.has(PRICE):
                 plan.error(
                     MIN_QUANTITY,
                     NOT_ALLOWED,
@@ -137,7 +188,7 @@ class PriceImporter(KindImporter):
             resolved.append(plan)
 
         self.unique_in_file(
-            resolved,
+            [plan for plan in resolved if plan.has(PRICE)],
             lambda p: (
                 p.payload["price_list_id"],
                 p.payload["presentation_id"],
@@ -157,8 +208,10 @@ class PriceImporter(KindImporter):
                 )
             )
             if existing is None:
-                if self.require(plan, PRICE):
+                if plan.has(PRICE):
                     plan.payload["price"] = plan.get(PRICE)
+                else:
+                    plan.action = ImportRowAction.SKIP
                 continue
             plan.target_id = existing.id
             plan.payload["price"] = plan.get(PRICE, existing.price)

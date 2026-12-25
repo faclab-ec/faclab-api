@@ -55,10 +55,10 @@ class Route:
 
 
 def _import_file(ids: Ids) -> tuple[str, bytes, str]:
-    """A file of products of the tenant: its unit, its marker"""
+    """A file of prices of the tenant: its list, its product"""
     m = ids["marker"]
-    content = f"sku,nombre,unidad,precio_venta\n{m}-IMP-2,{m} Pala,{m}-u,9.50\n"
-    return (f"{m}-productos.csv", content.encode(), "text/csv")
+    content = f"lista,sku,precio\n{m} Mayorista,{ids['sku']},9.10\n"
+    return (f"{m}-precios.csv", content.encode(), "text/csv")
 
 
 def _name(suffix: str) -> Body:
@@ -667,9 +667,15 @@ ROUTES: dict[str, Route] = {
     ),
     f"POST {ADMIN}/imports": Route(
         files=lambda ids: {"file": _import_file(ids)},
-        form=lambda ids: {"kind": "PRODUCTS", "mode": "SKIP"},
+        form=lambda ids: {
+            "kind": "PRICES",
+            "mode": "UPDATE",
+            "priceListId": ids["price_list"],
+        },
+        refs=("price_list",),
         created=f"{ADMIN}/imports/{{}}",
     ),
+    f"GET {ADMIN}/imports/price-lists/{{id}}/sheet": Route(path=("price_list",)),
     f"GET {ADMIN}/imports": Route(),
     f"GET {ADMIN}/imports/{{id}}": Route(path=("import",)),
     f"GET {ADMIN}/imports/{{id}}/rows": Route(path=("import",)),
