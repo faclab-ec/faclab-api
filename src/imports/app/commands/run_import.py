@@ -6,19 +6,11 @@ from datetime import datetime
 from wireup import injectable
 
 from src.imports.app.kinds import KindImporters
-from src.imports.app.repositories import ImportJobRepository, ImportRowRepository
-from src.imports.domain.entities import ImportJob, ImportStatus
+from src.imports.app.repositories import ImportJobRepository, ImportRowRepository, Kinds
+from src.imports.domain.entities import ImportStatus
 from src.imports.domain.exceptions import ImportRowFailedError
 from src.shared.app.audit import AuditAction, AuditTrail
 from src.shared.app.commands import Command, CommandHandler
-from src.shared.domain.exceptions import NotFoundError
-
-
-def _job(jobs: ImportJobRepository, job_id: int) -> ImportJob:
-    job = jobs.get_by_id(job_id)
-    if job is None:
-        raise NotFoundError(f"Import with id {job_id} not found")
-    return job
 
 
 @dataclass
@@ -26,6 +18,7 @@ class ConfirmImportCommand(Command):
     job_id: int
     # The confirming request: the worker's audit entries carry it
     request_id: str | None = None
+    kinds: Kinds = None
 
 
 @injectable(lifetime="scoped")
@@ -37,7 +30,7 @@ class ConfirmImportCommandHandler(CommandHandler[ConfirmImportCommand, dict]):
         self.audit = audit
 
     def _handle(self, command: ConfirmImportCommand) -> dict:
-        job = _job(self.jobs, command.job_id)
+        job = self.jobs.visible(command.job_id, command.kinds)
         before = {"status": job.status}
         job.confirm(command.request_id, datetime.now())
         job = self.jobs.update(job)
@@ -127,7 +120,7 @@ class FailImportCommandHandler(CommandHandler[FailImportCommand, dict]):
         self.jobs = jobs
 
     def _handle(self, command: FailImportCommand) -> dict:
-        job = _job(self.jobs, command.job_id)
+        job = self.jobs.visible(command.job_id)
         if job.status in (ImportStatus.QUEUED, ImportStatus.RUNNING):
             job.fail(command.row_number, command.message, datetime.now())
             job = self.jobs.update(job)

@@ -7,11 +7,11 @@ from decimal import Decimal
 from itertools import islice
 from typing import Any, TypeVar
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import and_, func, select, tuple_
 from sqlalchemy.orm import Session
 from wireup import injectable
 
-from src.catalog.product.domain.entities import Product
+from src.catalog.product.domain.entities import Product, ProductPresentation
 from src.catalog.product.infra.mappers import ProductMapper
 from src.catalog.product.infra.models import (
     CategoryModel,
@@ -23,6 +23,7 @@ from src.customers.domain.entities import Customer
 from src.customers.infra.mappers import CustomerMapper
 from src.customers.infra.models import CustomerModel
 from src.imports.app.lookups import (
+    CatalogRef,
     ImportLookups,
     LocationRef,
     PresentationRef,
@@ -163,6 +164,81 @@ class SqlAlchemyImportLookups(ImportLookups):
                     model.min_quantity,
                     model.price,
                 )
+        return found
+
+    def catalog(self) -> list[CatalogRef]:
+        product, presentation = ProductModel, ProductPresentationModel
+        rows = self.session.execute(
+            select(
+                product.id,
+                product.sku,
+                product.name,
+                product.sale_price,
+                product.purchase_price,
+                CategoryModel.name,
+                presentation.id,
+                presentation.name,
+                presentation.factor,
+                presentation.is_base,
+                presentation.sale_price,
+                presentation.purchase_price,
+            )
+            .join(presentation, presentation.product_id == product.id)
+            .outerjoin(
+                CategoryModel,
+                and_(
+                    CategoryModel.id == product.category_id,
+                    *tenant_criteria(CategoryModel),
+                ),
+            )
+            .where(
+                *tenant_criteria(product, presentation),
+                product.is_active,
+                presentation.is_active,
+            )
+            .order_by(
+                func.lower(product.name),
+                product.id,
+                presentation.is_base.desc(),
+                presentation.factor,
+                presentation.id,
+            )
+        ).all()
+        found: list[CatalogRef] = []
+        for (
+            product_id,
+            sku,
+            product_name,
+            product_price,
+            product_cost,
+            category,
+            presentation_id,
+            name,
+            factor,
+            is_base,
+            sale_price,
+            purchase_price,
+        ) in rows:
+            sold = ProductPresentation(
+                product_id=product_id,
+                name=name,
+                factor=factor,
+                sale_price=sale_price,
+                purchase_price=purchase_price,
+                is_base=is_base,
+            )
+            found.append(
+                CatalogRef(
+                    product_id=product_id,
+                    sku=sku,
+                    product_name=product_name,
+                    category=category,
+                    presentation_id=presentation_id,
+                    presentation_name=name,
+                    sale_price=sold.effective_sale_price(product_price),
+                    purchase_price=sold.effective_purchase_price(product_cost),
+                )
+            )
         return found
 
     def customers(self, tax_ids: Iterable[str]) -> dict[str, Customer]:

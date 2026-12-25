@@ -6,8 +6,10 @@ por fila **sin escribir nada del negocio**. Una vez confirmado, el worker lo imp
 comandos de cada módulo, a nombre de quien lo subió. Cada fila se identifica por su clave natural
 (SKU, identificación, código), así que volver a importar el mismo archivo no duplica nada.
 
-Todas las rutas piden `import:write`, que solo tiene el rol ADMIN. La guía para usuarios está en
-[imports-guide.md](imports-guide.md).
+Todas las rutas piden `import:write` (solo el rol ADMIN) o `price:import` (ADMIN y MANAGER). Con solo
+`price:import` se importan precios y nada más: las plantillas y la lista muestran solo `PRICES`, subir
+o descargar otra plantilla responde 403 y una importación de otro tipo, 404. La guía para usuarios
+está en [imports-guide.md](imports-guide.md).
 
 ## 1. Conceptos y enums
 
@@ -27,7 +29,9 @@ en la base: los productos antes que sus presentaciones, precios y saldos.
 
 Las columnas de cada plantilla, con su descripción y ejemplo, salen de `GET /templates` (las define
 `src/imports/app/kinds/*.py`). Los encabezados se comparan sin tildes, mayúsculas ni espacios
-(`Precio venta` = `precio_venta`). Una columna que la plantilla no tiene rechaza el archivo.
+(`Precio venta` = `precio_venta`). Una columna que la plantilla no tiene rechaza el archivo, salvo las
+de consulta de la hoja de una lista (`producto`, `categoria`, `precio_producto`, `costo_producto`, solo
+en `PRICES`), que se aceptan y se ignoran.
 
 ### ImportMode
 
@@ -39,6 +43,9 @@ Las columnas de cada plantilla, con su descripción y ejemplo, salen de `GET /te
 
 En `STOCK` la cantidad es la que debe quedar en la ubicación: el ajuste lleva el stock a ella. Con
 `SKIP` se saltan las ubicaciones que ya tienen stock; con la misma cantidad, la fila queda `UNCHANGED`.
+
+En `PRICES` una fila sin `precio` no hace nada, en ningún modo: si el precio no existe en la lista
+queda `SKIP`, y si existe lo conserva. Importar nunca borra un precio.
 
 ### ImportStatus
 
@@ -62,7 +69,8 @@ vez ejecutada, lo que hizo.
 
 1. El archivo se lee en streaming: CSV en UTF-8 (con o sin BOM) o Windows-1252, separado por coma,
    punto y coma o tabulador (se detecta en el encabezado), o la primera hoja de un XLSX
-   (openpyxl en modo `read_only`). Los `.xls` no se admiten.
+   (openpyxl en modo `read_only`). Los `.xls` no se admiten. Un número de Excel se lee con las 15
+   cifras que Excel muestra: el resultado de una fórmula guardado como `0.9900000000000001` es `0.99`.
 2. Límites: `IMPORT_MAX_FILE_BYTES` (10 MiB; el middleware de tamaño acepta ese cuerpo solo en esta
    ruta) e `IMPORT_MAX_ROWS` (50.000 filas). Las filas vacías no cuentan.
 3. Cada fila se valida contra los datos de la empresa, con pocas consultas por archivo
@@ -106,18 +114,32 @@ en español, para quien corrige el archivo.
 
 ## 3. Endpoints (Admin)
 
-Todos bajo `/api/admin/imports`, con `import:write`.
+Todos bajo `/api/admin/imports`, con `import:write` o `price:import`.
 
 | Método y ruta | Qué hace |
 |---|---|
 | `GET /templates` | Las plantillas y sus columnas (`name`, `description`, `example`, `key`, `required`) |
-| `GET /templates/{kind}?format=xlsx\|csv` | La plantilla: XLSX (por defecto, celdas de texto y una hoja "Instrucciones") o CSV con BOM |
-| `POST /` | Multipart: `kind`, `mode` (`SKIP` por defecto) y `file`. 201 con la importación `VALIDATED` o `INVALID` |
+| `GET /templates/{kind}?format=xlsx\|csv` | La plantilla: XLSX (por defecto; celdas de texto, menos los números, y una hoja "Instrucciones") o CSV con BOM |
+| `GET /price-lists/{id}/sheet?format=xlsx\|csv` | La hoja de precios de una lista, para llenarla e importarla (3.1) |
+| `POST /` | Multipart: `kind`, `mode` (`SKIP` por defecto), `file` y `priceListId` (opcional, solo `PRICES`: un archivo con precios de otra lista se rechaza entero, `IMPORT_FILE_INVALID`). 201 con la importación `VALIDATED` o `INVALID` |
 | `GET /?kind=&status=` | Las importaciones, la última primero, paginadas |
 | `GET /{id}` | Una importación y su avance (`processedRows` de `totalRows`) |
 | `GET /{id}/rows?action=ERROR` | Sus filas en orden, paginadas; con `action`, solo esas |
 | `GET /{id}/errors?format=xlsx\|csv` | Reporte de errores: una línea por error (`fila`, `columna`, `codigo`, `mensaje`) más las celdas de la fila; la fila que detuvo una importación `FAILED` va al final |
 | `POST /{id}/confirm` | La deja en cola. 409 `IMPORT_NOT_CONFIRMABLE` si no está `VALIDATED` |
+
+### 3.1 La hoja de precios de una lista (QA FQA-H-47)
+
+`GetPriceListSheetQuery` (`src/imports/app/queries/price_list_sheet.py`) escribe el catálogo que se
+vende: una fila por presentación activa de cada producto activo, por nombre de producto, con su precio
+base en la lista o vacío, y una fila más por cada escala (`cantidad_minima` mayor que cero) que ya
+tenga. En la lista general, sin precio base, la fila vacía va también sin `cantidad_minima`.
+
+Son las columnas de la plantilla `PRICES` más cuatro de consulta: `producto`, `categoria`,
+`precio_producto` y `costo_producto` (los de la presentación, propios o factor × los del producto).
+Con ellas se filtra y se calcula en Excel (`=H2*0,9`); al importar se ignoran. Las columnas de números
+no llevan formato de texto, porque en una celda de texto Excel no calcula. Subirla sin cambios no
+escribe nada.
 
 ## 4. Formato de respuestas
 
@@ -165,11 +187,11 @@ la plantilla, tal como venían.
 
 | Código | HTTP | Cuándo |
 |---|---|---|
-| `IMPORT_FILE_INVALID` | 422 | El archivo no se puede leer como su plantilla: vacío, `.xls`, Excel dañado, CSV mal formado, columnas que la plantilla no tiene o repetidas, faltan columnas obligatorias, más de `IMPORT_MAX_ROWS` filas o de `IMPORT_MAX_FILE_BYTES` |
+| `IMPORT_FILE_INVALID` | 422 | El archivo no se puede leer como su plantilla: vacío, `.xls`, Excel dañado, CSV mal formado, columnas que la plantilla no tiene o repetidas, faltan columnas obligatorias, más de `IMPORT_MAX_ROWS` filas o de `IMPORT_MAX_FILE_BYTES`, precios de una lista distinta de `priceListId` |
 | `REQUEST_TOO_LARGE` | 413 | El cuerpo pasa de `IMPORT_MAX_FILE_BYTES` + 64 KiB |
 | `IMPORT_NOT_CONFIRMABLE` | 409 | Se confirma una importación que no está `VALIDATED` |
-| `NOT_FOUND` | 404 | La importación no existe o es de otra empresa |
-| `PERMISSION_DENIED` | 403 | Sin `import:write` |
+| `NOT_FOUND` | 404 | La importación o la lista no existe o es de otra empresa; con solo `price:import`, la importación no es de precios |
+| `PERMISSION_DENIED` | 403 | Sin `import:write` ni `price:import`; con solo `price:import`, otra plantilla que no es la de precios |
 
 ## 6. Fuera de alcance (pendiente)
 

@@ -153,7 +153,7 @@ Cada scope se traduce a los `Permission` existentes (`PERMISSIONS_BY_SCOPE` en
 | `webhooks:manage` | ninguno: las rutas `/api/v1/webhook-endpoints` exigen el scope directamente (S6.4) |
 
 Ningún scope da permisos de administración (`user:manage`, `audit:read`, `organization:write`,
-`import:write`, `integration:manage`) ni de operación de caja (`pos:operate`, `refund:approve`). Una
+`import:write`, `price:import`, `integration:manage`) ni de operación de caja (`pos:operate`, `refund:approve`). Una
 integración nunca puede tener más scopes que el plan de la empresa permite.
 
 ## 4. Convenciones

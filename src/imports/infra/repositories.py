@@ -6,10 +6,9 @@ from sqlalchemy import func, insert, update
 from sqlalchemy.orm import Session
 from wireup import injectable
 
-from src.imports.app.repositories import ImportJobRepository, ImportRowRepository
+from src.imports.app.repositories import ImportJobRepository, ImportRowRepository, Kinds
 from src.imports.domain.entities import (
     ImportJob,
-    ImportKind,
     ImportRow,
     ImportRowAction,
     ImportStatus,
@@ -51,14 +50,14 @@ class SqlAlchemyImportJobRepository(
 
     def page(
         self,
-        kind: ImportKind | None,
+        kinds: Kinds,
         status: ImportStatus | None,
         limit: int,
         offset: int,
     ) -> dict:
         criteria = []
-        if kind is not None:
-            criteria.append(ImportJobModel.kind == kind.value)
+        if kinds is not None:
+            criteria.append(ImportJobModel.kind.in_([kind.value for kind in kinds]))
         if status is not None:
             criteria.append(ImportJobModel.status == status.value)
         query = self._query().filter(*criteria)

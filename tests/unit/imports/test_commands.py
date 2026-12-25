@@ -25,6 +25,12 @@ from src.imports.app.kinds.stock import StockImporter
 from src.imports.app.queries.imports import (
     GetImportErrorsQuery,
     GetImportErrorsQueryHandler,
+    GetImportQuery,
+    GetImportQueryHandler,
+    GetImportRowsQuery,
+    GetImportRowsQueryHandler,
+    GetImportsQuery,
+    GetImportsQueryHandler,
     GetImportTemplateQuery,
     GetImportTemplateQueryHandler,
     GetImportTemplatesQuery,
@@ -43,7 +49,7 @@ from src.imports.domain.exceptions import (
     ImportRowFailedError,
 )
 from src.shared.app.audit import AuditAction
-from src.shared.domain.exceptions import AlreadyExistsError
+from src.shared.domain.exceptions import AlreadyExistsError, NotFoundError
 from src.shared.domain.tenant import TenantContext, TenantSource
 from tests.audit import FakeAuditTrail
 from tests.conftest import TEST_TENANT_ID
@@ -87,18 +93,25 @@ class _World:
         return {"id": self.next_id}
 
     def upload(
-        self, *lines: list, header=HEADER, mode=ImportMode.SKIP, max_rows=100
+        self,
+        *lines: list,
+        header=HEADER,
+        mode=ImportMode.SKIP,
+        max_rows=100,
+        kind=ImportKind.PRODUCTS,
+        price_list_id=None,
     ) -> dict:
         handler = CreateImportCommandHandler(self.jobs, self.rows, self.importers, USER)
         return handler.handle(
             CreateImportCommand(
-                kind=ImportKind.PRODUCTS,
+                kind=kind,
                 mode=mode,
                 file_name="productos.csv",
                 file_size=120,
                 header=header,
                 rows=[(n, cells) for n, cells in enumerate(lines, start=2)],
                 max_rows=max_rows,
+                price_list_id=price_list_id,
             )
         )
 
@@ -187,6 +200,71 @@ def test_updating_needs_only_the_key_columns():
 
     assert job["status"] == ImportStatus.VALIDATED
     assert job["planned"][ImportRowAction.UPDATE.value] == 1
+
+
+def test_the_reference_columns_of_a_price_sheet_are_ignored():
+    world = _World()
+
+    job = world.upload(
+        ["Mayorista", "TOR-1", "1", "Tornillo 1/2", "0.15"],
+        # Only what isn't imported: an empty row
+        [None, None, None, "Tornillo", "0.15"],
+        header=["lista", "sku", "precio", "Producto", "Precio producto"],
+        kind=ImportKind.PRICES,
+    )
+
+    [row] = world.rows.get_all()
+    assert row.data == {"lista": "Mayorista", "sku": "TOR-1", "precio": "1"}
+    assert job["total_rows"] == 1
+    # Of its own template only: products don't have them
+    with pytest.raises(ImportFileInvalidError, match="producto"):
+        world.upload(["TOR-1", "x"], header=["sku", "producto"])
+
+
+def test_only_prices_are_imported_into_a_list():
+    with pytest.raises(ImportFileInvalidError):
+        _World().upload(_line("TOR-1"), price_list_id=2)
+
+
+def test_who_only_imports_prices_sees_no_other_import():
+    world = _World()
+    products = world.upload(_line("TOR-1"))
+    prices = world.upload(
+        ["Mayorista", "TOR-1", "1"],
+        header=["lista", "sku", "precio"],
+        kind=ImportKind.PRICES,
+    )
+    only = {ImportKind.PRICES}
+
+    def listed(**filters) -> list[int]:
+        query = GetImportsQuery(kinds=only, **filters)
+        return [
+            j["id"] for j in GetImportsQueryHandler(world.jobs).handle(query)["items"]
+        ]
+
+    assert listed() == listed(kind=ImportKind.PRICES) == [prices["id"]]
+    assert listed(kind=ImportKind.PRODUCTS) == []
+    get = GetImportQueryHandler(world.jobs)
+    assert get.handle(GetImportQuery(prices["id"], kinds=only))["id"] == prices["id"]
+    other = products["id"]
+    with pytest.raises(NotFoundError):
+        get.handle(GetImportQuery(other, kinds=only))
+    with pytest.raises(NotFoundError):
+        GetImportRowsQueryHandler(world.jobs, world.rows).handle(
+            GetImportRowsQuery(other, kinds=only)
+        )
+    with pytest.raises(NotFoundError):
+        GetImportErrorsQueryHandler(world.jobs, world.rows).handle(
+            GetImportErrorsQuery(other, kinds=only)
+        )
+    with pytest.raises(NotFoundError):
+        ConfirmImportCommandHandler(world.jobs, world.audit).handle(
+            ConfirmImportCommand(other, kinds=only)
+        )
+    templates = GetImportTemplatesQueryHandler().handle(
+        GetImportTemplatesQuery(kinds=only)
+    )
+    assert [t["kind"] for t in templates] == [ImportKind.PRICES]
 
 
 def test_an_empty_or_too_long_file_is_rejected():

@@ -51,6 +51,9 @@ def _id_fields(route: APIRoute) -> set[str]:
     found: set[str] = set()
     for dependant in _dependants(route.dependant):
         for param in dependant.body_params:
+            # A form field of a multipart body
+            if param.alias.endswith(("Id", "Ids")):
+                found.add("body." + param.alias)
             for model in _models(param.field_info.annotation):
                 found |= _model_ids(model, "body.", frozenset())
         for param in dependant.query_params:
@@ -108,7 +111,7 @@ def _tried(key: str, field: str) -> bool:
     where, path = field.split(".", 1)
     route = ROUTES[key]
     ids = _Ids()
-    sent = _values(_sent(route.body, route.query, ids)[where], path)
+    sent = _values(_sent(route.form or route.body, route.query, ids)[where], path)
     if sent and set(sent) <= {ids[name] for name in route.refs}:
         return True
     for probe in PROBES:

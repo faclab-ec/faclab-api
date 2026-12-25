@@ -3,6 +3,8 @@
 from decimal import Decimal
 from unittest.mock import MagicMock
 
+import pytest
+
 from src.catalog.product.app.commands.presentations import (
     CreateProductPresentationCommand,
     UpdateProductPresentationCommand,
@@ -10,16 +12,22 @@ from src.catalog.product.app.commands.presentations import (
 from src.imports.app.kinds.presentations import PresentationImporter
 from src.imports.app.kinds.prices import PriceImporter
 from src.imports.app.lookups import PresentationRef, PriceItemRef, PriceListRef
+from src.imports.app.queries.price_list_sheet import (
+    GetPriceListSheetQuery,
+    GetPriceListSheetQueryHandler,
+)
 from src.imports.domain.entities import (
     ImportJob,
     ImportKind,
     ImportMode,
     ImportRowAction,
 )
+from src.imports.domain.exceptions import ImportFileInvalidError
 from src.pricing.app.commands.items import (
     CreatePriceListItemCommand,
     UpdatePriceListItemCommand,
 )
+from src.shared.domain.exceptions import NotFoundError
 from tests.imports import METER, FakeImportLookups, base, mocked, product, rows
 
 A = ImportRowAction
@@ -188,7 +196,6 @@ def test_a_price_needs_its_list_product_and_presentation():
                 "cantidad_minima": "1.5",
                 "precio": "1",
             },
-            {"lista": "Mayorista", "sku": "TOR-1", "cantidad_minima": "50"},
         ),
         ImportMode.UPDATE,
     )
@@ -202,9 +209,122 @@ def test_a_price_needs_its_list_product_and_presentation():
         (A.ERROR, ["NOT_FOUND"]),
         (A.ERROR, ["NOT_FOUND"]),
         (A.ERROR, ["INVALID_VALUE"]),
-        (A.ERROR, ["REQUIRED"]),
     ]
     assert plans[1].target_id == 40
+
+
+@pytest.mark.parametrize("mode", list(ImportMode))
+def test_a_row_without_price_does_nothing(mode):
+    """QA FQA-H-47: the sheet of a list brings the whole catalog; what is left
+    empty isn't an error, and never deletes the price there is"""
+    empty: dict[str, str | None] = {
+        "lista": "Mayorista",
+        "sku": "TOR-1",
+        "cantidad_minima": "50",
+    }
+    plans = _prices(_price_lookups()).plan(
+        rows(
+            empty,
+            # The same row again, now with its price
+            {**empty, "precio": "0.10"},
+            # The general list has no base price: its row waits for a quantity
+            {"lista": "General", "sku": "TOR-1"},
+            {"lista": "Mayorista", "sku": "TOR-1", "presentacion": "Caja x100"},
+            {"lista": "Mayorista", "sku": "NO-HAY"},
+        ),
+        mode,
+    )
+
+    kept = A.UNCHANGED if mode == ImportMode.UPDATE else A.SKIP
+    assert [p.action for p in plans] == [A.SKIP, A.CREATE, A.SKIP, kept, A.ERROR]
+
+
+def test_a_file_of_another_list_is_refused():
+    importer = _prices(_price_lookups())
+    file = rows(
+        {"lista": " MAYORISTA ", "sku": "TOR-1", "precio": "1"},
+        {"lista": None, "sku": "TOR-1", "precio": "1"},
+        {"lista": "General", "sku": "TOR-1", "precio": "1"},
+    )
+
+    importer.ensure_only_list(file[:2], 2)
+    with pytest.raises(ImportFileInvalidError) as error:
+        importer.ensure_only_list(file, 2)
+    with pytest.raises(NotFoundError):
+        importer.ensure_only_list(file, 99)
+
+    assert error.value.message == (
+        "La fila 4 es de la lista General: suba aquí solo precios de Mayorista"
+    )
+
+
+# -- the sheet of a list -------------------------------------------------------
+
+
+def _sheet(lookups: FakeImportLookups, price_list_id: int) -> dict:
+    return GetPriceListSheetQueryHandler(lookups).handle(
+        GetPriceListSheetQuery(price_list_id=price_list_id)
+    )
+
+
+def test_the_sheet_of_a_list_has_the_whole_catalog_with_its_prices():
+    lookups = _price_lookups()
+    lookups.price_item_list.append(
+        PriceItemRef(41, 2, 700, Decimal(10), Decimal("11.90"))
+    )
+
+    sheet = _sheet(lookups, 2)
+
+    assert sheet["file_name"] == "precios-mayorista"
+    assert sheet["header"] == [
+        "lista",
+        "sku",
+        "presentacion",
+        "cantidad_minima",
+        "precio",
+        "producto",
+        "categoria",
+        "precio_producto",
+        "costo_producto",
+    ]
+    assert sheet["numbers"] == [
+        "cantidad_minima",
+        "precio",
+        "precio_producto",
+        "costo_producto",
+    ]
+    assert [row[:5] for row in sheet["rows"]] == [
+        ["Mayorista", "TOR-1", "Unidad", 0, None],
+        ["Mayorista", "CAB-1", "Metro", 0, None],
+        ["Mayorista", "TOR-1", "Caja x100", 0, Decimal("12.90")],
+        ["Mayorista", "TOR-1", "Caja x100", 10, Decimal("11.90")],
+    ]
+    # Read again to import, it changes nothing
+    lines = [
+        {
+            name: None if value is None else str(value)
+            for name, value in zip(sheet["header"], row, strict=True)
+        }
+        for row in sheet["rows"]
+    ]
+    plans = _prices(lookups).plan(rows(*lines), ImportMode.UPDATE)
+    assert [p.action for p in plans] == [A.SKIP, A.SKIP, A.UNCHANGED, A.UNCHANGED]
+
+
+def test_the_general_list_waits_for_the_quantity_of_its_tiers():
+    lookups = _price_lookups()
+    lookups.price_item_list = [PriceItemRef(50, 1, 100, Decimal(100), Decimal("0.1"))]
+    lookups.presentation_list = lookups.presentation_list[:1]
+
+    assert [row[3:5] for row in _sheet(lookups, 1)["rows"]] == [
+        [None, None],
+        [Decimal(100), Decimal("0.1")],
+    ]
+
+
+def test_the_sheet_of_a_missing_list_is_not_found():
+    with pytest.raises(NotFoundError):
+        _sheet(_price_lookups(), 99)
 
 
 def test_a_price_that_is_already_there_is_unchanged_or_skipped():

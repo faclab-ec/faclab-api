@@ -89,6 +89,11 @@ def test_only_the_admin_imports_data_in_bulk():
         assert (Permission.IMPORT_WRITE in perms) == (role == Role.ADMIN)
 
 
+def test_the_admin_and_the_manager_import_prices():
+    importers = {r for r in Role if Permission.PRICE_IMPORT in permissions_for(r)}
+    assert importers == {Role.ADMIN, Role.MANAGER}
+
+
 def test_only_the_admin_manages_the_integration_clients():
     for role in Role:
         perms = permissions_for(role)

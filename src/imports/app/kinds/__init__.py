@@ -24,6 +24,10 @@ IMPORTERS: tuple[type[KindImporter], ...] = (
 TEMPLATES: dict[ImportKind, tuple[Column, ...]] = {
     importer.kind: importer.columns for importer in IMPORTERS
 }
+# Las que un archivo puede traer y se ignoran
+REFERENCES: dict[ImportKind, tuple[Column, ...]] = {
+    importer.kind: importer.reference_columns for importer in IMPORTERS
+}
 
 
 @injectable(lifetime="scoped")

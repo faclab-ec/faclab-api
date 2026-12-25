@@ -17,7 +17,7 @@ import codecs
 import csv
 import io
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -25,10 +25,14 @@ from typing import IO, Any
 from xml.etree.ElementTree import ParseError, iterparse
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from src.imports.domain.exceptions import ImportFileInvalidError
+from src.shared.domain.quantity import format_quantity
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
@@ -277,7 +281,8 @@ def _cell(value: Any) -> str | None:
     if isinstance(value, float):
         if value.is_integer():
             return str(int(value))
-        return str(value)
+        # The 15 digits Excel shows: a formula leaves 0.9900000000000001
+        return format(value, ".15g")
     if isinstance(value, Decimal):
         return format(value, "f")
     if isinstance(value, datetime | date):
@@ -293,7 +298,10 @@ def write_csv(header: Sequence[str], rows: Sequence[Sequence[Any]]) -> bytes:
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(header)
-    writer.writerows([_out(value) for value in row] for row in rows)
+    writer.writerows(
+        [format_quantity(v) if isinstance(v, Decimal) else v for v in row]
+        for row in rows
+    )
     return buffer.getvalue().encode("utf-8-sig")
 
 
@@ -302,35 +310,51 @@ def write_xlsx(
     rows: Sequence[Sequence[Any]],
     title: str,
     notes: Sequence[Sequence[Any]] | None = None,
+    numbers: Collection[str] = (),
 ) -> bytes:
     """Una hoja con el encabezado en negrita y, en `notes`, una segunda hoja
     "Instrucciones". Las columnas van como texto, para que Excel no quite los
-    ceros iniciales de una cédula o un código de barras"""
-    workbook = Workbook()
-    sheet = workbook.active
-    assert sheet is not None
-    sheet.title = title[:31]
-    sheet.append(list(header))
-    for cell in sheet[1]:
-        cell.font = Font(bold=True)
+    ceros iniciales de una cédula o un código de barras, menos las de `numbers`:
+    en una celda de texto Excel no calcula una fórmula"""
+    workbook = Workbook(write_only=True)
+    sheet = workbook.create_sheet(title[:31])
     for index, name in enumerate(header, start=1):
-        letter = sheet.cell(row=1, column=index).column_letter
-        sheet.column_dimensions[letter].width = max(12, len(str(name)) + 4)
-        sheet.column_dimensions[letter].number_format = "@"
+        column = sheet.column_dimensions[get_column_letter(index)]
+        column.width = max(12, len(str(name)) + 4)
+        if name not in numbers:
+            column.number_format = "@"
+    if rows:
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = f"A1:{get_column_letter(len(header))}{len(rows) + 1}"
+    sheet.append(_bold(sheet, header))
     for row in rows:
-        sheet.append([_out(value) for value in row])
+        sheet.append([_out(sheet, value) for value in row])
     if notes:
         instructions = workbook.create_sheet("Instrucciones")
-        for line in notes:
-            instructions.append(list(line))
-        for cell in instructions[1]:
-            cell.font = Font(bold=True)
         instructions.column_dimensions["A"].width = 24
         instructions.column_dimensions["C"].width = 90
+        instructions.append(_bold(instructions, notes[0]))
+        for line in notes[1:]:
+            instructions.append([_out(instructions, value) for value in line])
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
 
 
-def _out(value: Any) -> Any:
-    return "" if value is None else value
+def _bold(sheet: Any, values: Sequence[Any]) -> list[Any]:
+    cells = [WriteOnlyCell(sheet, value=value) for value in values]
+    for cell in cells:
+        cell.font = Font(bold=True)
+    return cells
+
+
+def _out(sheet: Any, value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    value = ILLEGAL_CHARACTERS_RE.sub("", value)
+    if not value.startswith("="):
+        return value
+    # A name is data, never a formula
+    cell = WriteOnlyCell(sheet, value=value)
+    cell.data_type = "s"
+    return cell

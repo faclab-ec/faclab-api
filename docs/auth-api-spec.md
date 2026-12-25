@@ -63,7 +63,7 @@ Partners: `customer:read`, `customer:write`, `supplier:read`, `supplier:write`
 POS: `pos:operate`, `refund:approve`
 Reports: `report:inventory:read`, `report:pos:read`
 Organization: `organization:read`, `organization:write`
-Admin: `user:manage`, `audit:read`, `import:write` (S5.8)
+Admin: `user:manage`, `audit:read`, `import:write` (S5.8), `price:import` (only the prices of the bulk import)
 
 ### 2.3 Role → Permission matrix (source of truth for UI guards)
 
@@ -102,6 +102,7 @@ Admin: `user:manage`, `audit:read`, `import:write` (S5.8)
 | user:manage | ✓ |   |   |   |   |
 | audit:read | ✓ |   |   |   |   |
 | import:write | ✓ |   |   |   |   |
+| price:import | ✓ | ✓ |   |   |   |
 
 > Treat `GET /api/auth/me` as the authoritative list at runtime. The matrix above is for designing static UI route guards.
 
